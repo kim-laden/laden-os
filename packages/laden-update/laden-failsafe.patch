@@ -1,0 +1,15 @@
+diff --git a/src/lib/update.sh b/src/lib/update.sh
+index ee445fd..89e5d2e 100755
+--- a/src/lib/update.sh
++++ b/src/lib/update.sh
+@@ -9,7 +9,9 @@ if [ -n "${packages}" ]; then
+ 	main_msg "$(eval_gettext "Updating Packages...\n")"
+ 
+ 	# shellcheck disable=SC2154
+-	if ! "${su_cmd}" pacman --color "${pacman_color_opt}" -Syu; then
++	# Laden fail-safe: strays not owned by any package that block the update are moved
++	# (never deleted) to /var/backups/laden-pacman-conflicts/ and the update is retried once.
++	if ! "${su_cmd}" /usr/lib/laden-update/laden-safe-pacman --color "${pacman_color_opt}" -Syu; then
+ 		echo
+ 		error_msg "$(eval_gettext "An error has occurred during the update process\nThe update has been aborted\n")" && quit_msg
+ 		exit 5

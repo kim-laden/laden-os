@@ -1,0 +1,109 @@
+#!/usr/bin/bash
+# laden-safe-pacman: run `pacman -Syu` fail-safe (Laden OS).
+#
+# Runs pacman with the given arguments. If the transaction fails ONLY because of
+# "<pkg>: <path> exists in filesystem" conflicts, then for every conflicting
+# path that is owned by NO package (a stray file left by a manual/AUR install, a
+# vendor installer, ...):
+#   - the file is MOVED (never deleted) to
+#       /var/backups/laden-pacman-conflicts/<timestamp>/files/<original path>
+#   - what was moved is logged to /var/log/laden-pacman-conflicts.log
+# and pacman is retried ONCE with --overwrite for exactly those paths.
+#
+# Anything else aborts untouched with a clear message and pacman's exit code:
+#   - a conflicting path owned by another package ("(owned by X)" or pacman -Qo)
+#   - a conflicting directory, or any other kind of error
+# Must run as root. Usage: laden-safe-pacman [pacman options...]   (default -Syu)
+set -u
+PACMAN=${LADEN_PACMAN:-pacman}
+BACKUP_BASE=${LADEN_BACKUP_BASE:-/var/backups/laden-pacman-conflicts}
+LOG=${LADEN_CONFLICT_LOG:-/var/log/laden-pacman-conflicts.log}
+
+args=("$@")
+(( ${#args[@]} )) || args=(-Syu)
+
+if [[ $EUID -ne 0 && -z ${LADEN_PACMAN_TEST:-} ]]; then
+  echo "laden-safe-pacman: must run as root" >&2
+  exit 1
+fi
+
+err=$(mktemp /tmp/laden-safe-pacman.XXXXXX) || exit 1
+trap 'rm -f "$err"' EXIT
+
+# stdout stays on the terminal (progress bars and prompts); stderr is copied.
+"$PACMAN" "${args[@]}" 2> >(tee "$err" >&2)
+rc=$?
+sleep 0.2   # let the tee process finish writing
+(( rc == 0 )) && exit 0
+
+strip() { sed -r 's/\x1b\[[0-9;]*[A-Za-z]//g' "$err"; }
+mapfile -t lines < <(strip | grep -E '^[^[:space:]:]+: /.+ exists in filesystem' || true)
+
+if (( ${#lines[@]} == 0 )); then
+  exit "$rc"                       # not a file conflict: nothing for us to do
+fi
+# any other pacman error besides the conflict summary lines?
+other=$(strip | grep -E '^error:' | grep -vE 'failed to commit transaction \(conflicting files\)' || true)
+if [[ -n $other ]]; then
+  echo "laden-safe-pacman: pacman reported other errors besides file conflicts; not touching any files." >&2
+  exit "$rc"
+fi
+
+ts=$(date +%Y%m%d-%H%M%S)
+bdir=$BACKUP_BASE/$ts
+paths=()
+abort=0
+for l in "${lines[@]}"; do
+  path=${l#*: }; path=${path%% exists in filesystem*}
+  if [[ $l == *"(owned by "* ]]; then
+    echo "laden-safe-pacman: $path is owned by another package ($(sed -E 's/.*\(owned by ([^)]*)\).*/\1/' <<<"$l")); refusing to overwrite it." >&2
+    abort=1; continue
+  fi
+  if owner=$("$PACMAN" -Qqo -- "$path" 2>/dev/null) && [[ -n $owner ]]; then
+    echo "laden-safe-pacman: $path is owned by package '$owner'; refusing to overwrite it." >&2
+    abort=1; continue
+  fi
+  if [[ -d $path && ! -L $path ]]; then
+    echo "laden-safe-pacman: $path is a directory; refusing to move it automatically." >&2
+    abort=1; continue
+  fi
+  if [[ ! -e $path && ! -L $path ]]; then
+    echo "laden-safe-pacman: $path no longer exists; cannot resolve the conflict." >&2
+    abort=1; continue
+  fi
+  paths+=("$path")
+done
+
+if (( abort )); then
+  echo "laden-safe-pacman: update aborted, nothing was moved. Resolve the conflict above manually." >&2
+  exit "$rc"
+fi
+
+echo
+echo ":: Laden fail-safe: ${#paths[@]} stray file(s) not owned by any package block the update."
+echo ":: Moving them (not deleting) to $bdir/files"
+install -d -m 0700 "$BACKUP_BASE" "$bdir/files"
+moved=()
+for p in "${paths[@]}"; do
+  dest=$bdir/files$p
+  install -d "$(dirname "$dest")"
+  if mv -- "$p" "$dest"; then
+    moved+=("$p")
+    echo "   moved $p -> $dest"
+    printf '%s moved %s -> %s\n' "$(date -Is)" "$p" "$dest" >> "$LOG"
+    printf '%s\n' "$p" >> "$bdir/MOVED.txt"
+  else
+    echo "laden-safe-pacman: could not move $p; aborting." >&2
+    # put back what we already moved
+    for m in "${moved[@]}"; do mv -- "$bdir/files$m" "$m" 2>/dev/null; done
+    exit "$rc"
+  fi
+done
+
+ow=()
+for p in "${moved[@]}"; do ow+=(--overwrite "$p"); done
+echo ":: Retrying once, with --overwrite for exactly those paths"
+"$PACMAN" "${args[@]}" "${ow[@]}"
+rc2=$?
+printf '%s retry exit=%s args=%s\n' "$(date -Is)" "$rc2" "${args[*]}" >> "$LOG"
+exit "$rc2"

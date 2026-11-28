@@ -3,7 +3,7 @@
 
 pkgname=laden-update
 pkgver=4.4.7
-pkgrel=3
+pkgrel=4
 _commit=22c569d44b5cf87becc4b60dd2b9a8e9ec34ea23   # CachyOS/cachy-update main (4.4.7)
 pkgdesc="Laden OS update notifier & applier (tray applet), based on cachy-update / Arch-Update"
 url="https://github.com/CachyOS/cachy-update"
@@ -23,13 +23,18 @@ optdepends=('paru: AUR Packages support'
             'vim: Default diff program for pacdiff'
             'sudo: Privilege elevation')
 source=("cachy-update::git+https://github.com/CachyOS/cachy-update#commit=${_commit}"
-        laden-branding.patch)
+        laden-branding.patch
+        laden-failsafe.patch
+        laden-safe-pacman)
 sha256sums=('SKIP'
-            '2c98de1b99a6105c506277c311637b0ea2aa2ea0135004af1e4a208a114a5209')
+            '2c98de1b99a6105c506277c311637b0ea2aa2ea0135004af1e4a208a114a5209'
+            'a859fa5c05192bee87b29186f8b16b9d1f8028aee7837385a991b9c971009561'
+            'ca9fea28f06736448eb981230e94881753707155352aec9710e49b7b12deb5f1')
 
 prepare() {
     cd cachy-update
     git apply --whitespace=nowarn ../laden-branding.patch
+    git apply --whitespace=nowarn ../laden-failsafe.patch
     make clean
 }
 
@@ -47,6 +52,7 @@ package() {
     cd cachy-update
     make PREFIX=/usr DESTDIR="${pkgdir}" install
     install -Dm 644 res/desktop/arch-update-tray.desktop "${pkgdir}/etc/xdg/autostart/arch-update-tray.desktop"
+    install -Dm 755 ../laden-safe-pacman "${pkgdir}/usr/lib/laden-update/laden-safe-pacman"
     ln -s arch-update "${pkgdir}/usr/bin/laden-update"
     install -Dm 644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
     install -Dm 644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"

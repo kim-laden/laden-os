@@ -189,3 +189,15 @@ KWin renders on the NVIDIA GPU at login when a monitor is plugged into it
 (`/etc/xdg/plasma-workspace/env/laden-kwin-gpu.sh`, off: `KWIN_PRIMARY=igpu`).
 Hardware profiles: `laden-gaming-tweaks/hw-*.conf`; local overrides: `/etc/laden/gaming.conf`.
 Build: `cd packages/laden-gaming-tweaks && makepkg -f --sign`, then `repo-add` + publish.
+
+## Fail-safe updates (`laden-update` 4.4.7-4)
+
+`laden-update` runs the system upgrade through `/usr/lib/laden-update/laden-safe-pacman`
+(`laden-failsafe.patch` points `update.sh` at it). If pacman fails only with
+`<pkg>: <path> exists in filesystem` conflicts, every conflicting file that is
+**owned by no package** (stray leftovers from a manual/AUR/vendor install) is
+**moved, never deleted,** to `/var/backups/laden-pacman-conflicts/<timestamp>/files/<original path>`
+(listed in `MOVED.txt`, logged in `/var/log/laden-pacman-conflicts.log`) and
+pacman is retried once with `--overwrite` for exactly those paths. A path owned
+by another package, a conflicting directory, or any other error aborts with a
+clear message and moves nothing.
