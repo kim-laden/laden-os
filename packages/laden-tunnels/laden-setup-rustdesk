@@ -5,8 +5,8 @@ STATE_DIR=/var/lib/laden/tunnels
 PASS_FILE=$STATE_DIR/rustdesk-password
 if ! command -v rustdesk >/dev/null; then
   echo "Installing RustDesk…"
-  sudo pacman -Sy --needed --noconfirm rustdesk || {
-    echo "rustdesk is not in the configured repos. Install it manually, then re-run." >&2
+  sudo pacman -S --needed --noconfirm rustdesk || {
+    echo "Could not install rustdesk. Update the system first (laden-update or sudo pacman -Syu), then re-run." >&2
     exit 1
   }
 fi

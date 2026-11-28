@@ -1,7 +1,7 @@
 # Maintainer: Laden OS Repo <admin@laden.no>
 pkgname=laden-tunnels
 pkgver=1.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Laden OS easy Tailscale and RustDesk tunnel setup (keys at first use, never baked in)'
 arch=('any')
 url='https://laden.no'
