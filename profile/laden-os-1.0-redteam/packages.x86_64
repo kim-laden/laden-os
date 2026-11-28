@@ -1,4 +1,4 @@
-# Laden OS 1.0.1 (Red Team, the one edition). One package per line.
+# Laden OS 1.0.2 (Red Team, the one edition). One package per line.
 # --- base, kernel, firmware
 base
 linux-laden
@@ -35,9 +35,10 @@ laden-gaming-tweaks
 chwd
 cachyos-settings
 power-profiles-daemon
-# --- installer
+# --- installer (plasma-login-manager: display manager on installed systems, as on ladenx)
 laden-calamares
 laden-calamares-config
+plasma-login-manager
 kdialog
 # --- apps
 firefox
