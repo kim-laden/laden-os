@@ -1,0 +1,81 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Laden OS release VM test (QEMU/KVM, file-backed qcow2 only, never a host disk).
+#   run-vm-tests.sh OUTDIR bios|uefi ISO [install]
+# 1. boots the ISO, waits for the live desktop, screenshots it, runs checks.sh (live)
+# 2. Alt+T / Alt+Q screenshots (plain WezTerm, LCP) for the new live user
+# 3. with "install": drives Calamares (Erase disk, user "tester", random throwaway
+#    password in OUTDIR/test-password), runs checks.sh inside the installed disk
+#    (chroot from the live ISO), reboots from disk, screenshots the Plasma Login
+#    greeter, logs in, screenshots the desktop and Alt+T / Alt+Q again.
+# Screen coordinates are for the 1280x800 virtio screen of scripts/vm-0.2.sh.
+set -euo pipefail
+OUT=$1 FW=$2 ISO=$(readlink -f "$3") INSTALL=${4:-}
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+V="python3 $ROOT/scripts/vmctl.py $OUT"
+HERE=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$OUT"
+log() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
+start_vm() { nohup bash "$ROOT/scripts/vm-0.2.sh" "$OUT" "$FW" "$@" >>"$OUT/qemu.log" 2>&1 & sleep 3; }
+stop_vm() { $V hmp quit >/dev/null 2>&1 || true; sleep 3; }
+shot() { $V shot "$1" >/dev/null; log "screenshot $OUT/$1.png"; }
+vsh() { $V sh "$1" "${2:-120}"; }
+
+log "boot $FW live: $ISO"
+start_vm live "$ISO"
+$V wait 'login:' 300 >/dev/null
+sleep 45
+shot live-desktop
+B=$(base64 -w0 "$HERE/checks.sh")
+vsh "echo $B | base64 -d > /tmp/checks.sh; bash /tmp/checks.sh live" 300 | grep -E '^(PASS|FAIL|os-release)' | tee "$OUT/checks-live.txt"
+$V key alt-t; sleep 6; shot live-alt-t
+vsh "ps -eo args | grep -E '^/usr/bin/wezterm-gui' | grep -v grep" 30 | tee "$OUT/alt-t-process.txt"
+vsh "pkill -f wezterm-gui; true" 20 >/dev/null; sleep 2
+$V key alt-q; sleep 8; shot live-alt-q
+vsh "ps -eo args | grep -E '^/usr/bin/wezterm-gui' | grep -v grep" 30 | tee "$OUT/alt-q-process.txt"
+vsh "pkill -f wezterm-gui; true" 20 >/dev/null; sleep 2
+$V click 18 16; sleep 3; $V click 73 285; sleep 2; shot live-menu-redteam; $V key esc
+
+if [[ $INSTALL != install ]]; then stop_vm; log "done (live only)"; exit 0; fi
+
+umask 077
+[[ -f $OUT/test-password ]] || python3 -c 'import secrets,string; print("".join(secrets.choice(string.ascii_lowercase+string.digits) for _ in range(14)), end="")' >"$OUT/test-password"
+umask 022
+P=$(cat "$OUT/test-password")
+log "Calamares"
+$V click 57 75; sleep 1; $V key ret; sleep 25; shot inst-welcome
+for _ in 1 2 3 4 5; do $V click 1000 728; sleep 3; done
+shot inst-partitions
+$V click 334 180; sleep 4; shot inst-erase
+$V click 1000 728; sleep 4
+$V click 423 160; $V type Tester
+$V click 423 224; $V key ctrl-a; $V type tester
+$V click 423 288; $V key ctrl-a; $V type laden102
+$V click 423 352; $V type "$P"
+$V click 629 352; $V type "$P"
+sleep 1; shot inst-users
+$V click 1000 728; sleep 4; shot inst-summary
+$V click 993 745; sleep 3; $V click 713 465
+log "installing"
+for _ in $(seq 120); do
+  if vsh "grep -q 'Starting job \"umount\"' /root/.cache/calamares/session.log" 15 >/dev/null 2>&1; then break; fi
+  sleep 10
+done
+sleep 20; shot inst-done
+vsh "cat /root/.cache/calamares/session.log" 60 >"$OUT/calamares-session.log" || true
+grep -E 'displaymanager|systemctl|WARNING|ERROR' "$OUT/calamares-session.log" | tail -20 | tee -a "$OUT/run.log" || true
+log "checks inside the installed disk"
+vsh "set -e; root=\$(lsblk -lnpo NAME,PARTLABEL /dev/vda | awk '\$2==\"LADEN_ROOT\"{print \$1}'); echo root=\$root; echo parttype=\$(lsblk -no PARTTYPE \$root); mount -o subvol=@ \$root /mnt; cp /tmp/checks.sh /mnt/tmp/; chroot /mnt bash /tmp/checks.sh tester installed; rm -f /mnt/tmp/checks.sh; umount /mnt" 300 | grep -E '^(PASS|FAIL|os-release|root=|parttype=)' | tee "$OUT/checks-installed.txt"
+grep -qi 'parttype=4f68bce3-e8cd-4db1-96e7-fbcaf984b709' "$OUT/checks-installed.txt" && echo "PASS root GPT type Linux root (x86-64)" | tee -a "$OUT/checks-installed.txt" || echo "FAIL root GPT type" | tee -a "$OUT/checks-installed.txt"
+vsh "systemctl poweroff" 10 >/dev/null 2>&1 || true
+for _ in $(seq 30); do pgrep -f "laden-vm-$(basename "$OUT") " >/dev/null || break; sleep 2; done
+stop_vm
+log "boot installed disk"
+start_vm disk
+sleep 75; shot greeter
+$V click 640 600; sleep 2; shot greeter-login
+$V type "$P"; $V key ret; sleep 30; shot installed-desktop
+$V key alt-t; sleep 6; shot installed-alt-t
+$V key alt-q; sleep 8; shot installed-alt-q
+stop_vm
+log "done"

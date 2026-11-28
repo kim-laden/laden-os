@@ -1,0 +1,23 @@
+# Reviewed upstream test/sample key material in the Laden OS 1.0.x Red Team image.
+# Format: RULE GLOB (shell glob on the path inside the squashfs). None of these are
+# Laden OS, host, user or service keys; all are published upstream material.
+# Review a new entry (open the file, find the upstream source) before adding it.
+# GnuTLS self-test PEM blocks (gnutls-cli and the library, 64- and 32-bit)
+private-key usr/bin/gnutls-cli
+private-key usr/lib/libgnutls.so.*
+private-key usr/lib32/libgnutls.so.*
+# Mbed TLS example programs with the published mbedtls test keys built in
+private-key usr/bin/mbedtls3_*
+# Go binary: github.com/elazarl/goproxy default MITM CA (public CA_KEY in certs.go)
+private-key usr/bin/bettercap
+# OpenVPN upstream example config with the sample-keys/client.key test key
+private-key usr/share/openvpn/examples/*
+# Python package test suites (BlackArch OSINT tool dependencies)
+private-key usr/lib/python3.*/site-packages/Cryptodome/SelfTest/*
+private-key usr/lib/python3.*/site-packages/gevent/tests/*
+private-key usr/lib/python3.*/site-packages/future/backports/test/*
+private-key usr/lib/python3.*/site-packages/tornado/test/*
+private-key usr/lib/python3.*/site-packages/cherrypy/test/*
+# mitmproxy: an all-zero dummy EC key used as a trust-store placeholder (certs.py)
+private-key usr/lib/python3.*/site-packages/mitmproxy/certs.py
+private-key usr/lib/python3.*/site-packages/mitmproxy/__pycache__/certs.*
