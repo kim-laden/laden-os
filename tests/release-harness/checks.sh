@@ -16,7 +16,11 @@ t "laden-update 4.4.7-5 (fail-safe)" bash -c "pacman -Q laden-update | grep -q '
 t "laden-desktop-settings -12" bash -c "pacman -Q laden-desktop-settings | grep -q ' 2026.11.09-12$'"
 t "laden-menu -8" bash -c "pacman -Q laden-menu | grep -q ' 2026.11.09-8$'"
 t "laden-pentest -3" bash -c "pacman -Q laden-pentest | grep -q ' 2026.11.09-3$'"
-t "laden-calamares-config -9" bash -c "pacman -Q laden-calamares-config | grep -q ' 1.0.0-9$'"
+if [[ $mode == installed ]]; then   # target-finish removes the installer from the installed system
+  t "installer removed from installed system" bash -c "! pacman -Q laden-calamares-config"
+else
+  t "laden-calamares-config -9" bash -c "pacman -Q laden-calamares-config | grep -q ' 1.0.0-9$'"
+fi
 t "laden-tunnels -2 (no pacman -Sy)" bash -c "pacman -Q laden-tunnels | grep -q ' 1.0.0-2$' && ! grep -q 'pacman -Sy ' /usr/bin/laden-setup-rustdesk"
 t "laden-branding -10" bash -c "pacman -Q laden-branding | grep -q ' 2026.11.09-10$'"
 t "plasma-login-manager installed" pacman -Q plasma-login-manager

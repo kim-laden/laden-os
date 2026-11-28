@@ -54,8 +54,11 @@ $V click 423 288; $V key ctrl-a; $V type laden102
 $V click 423 352; $V type "$P"
 $V click 629 352; $V type "$P"
 sleep 1; shot inst-users
+# The Calamares window is taller on BIOS (extra bootloader-location row), so the
+# Install button and the confirm dialog sit lower than on UEFI.
+if [[ $FW == bios ]]; then IX=993 IY=789 CX=713 CY=474; else IX=993 IY=745 CX=713 CY=465; fi
 $V click 1000 728; sleep 4; shot inst-summary
-$V click 993 745; sleep 3; $V click 713 465
+$V click $IX $IY; sleep 3; $V click $CX $CY
 log "installing"
 for _ in $(seq 120); do
   if vsh "grep -q 'Starting job \"umount\"' /root/.cache/calamares/session.log" 15 >/dev/null 2>&1; then break; fi
