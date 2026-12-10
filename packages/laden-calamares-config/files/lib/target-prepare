@@ -6,6 +6,7 @@ log() { echo "laden-installer: $*"; }
 
 # Live-session configuration (see profile/laden-os-0.2/airootfs)
 rm -f /etc/sddm.conf.d/00-laden-live.conf \
+      /etc/plasmalogin.conf.d/00-laden-live.conf \
       /etc/sudoers.d/10-laden-live \
       /etc/polkit-1/rules.d/49-laden-live.rules \
       /etc/systemd/system/etc-pacman.d-gnupg.mount \
@@ -23,6 +24,12 @@ rm -rf /etc/systemd/system/serial-getty@ttyS0.service.d \
        /etc/systemd/system/getty@tty1.service.d \
        /usr/lib/laden-live
 rm -rf /home/live
+# The live user is created at boot (laden-live-user.service), so it is normally
+# not in the copied image; remove it only if it is there.
+if getent passwd live >/dev/null 2>&1; then
+    userdel live 2>/dev/null || log "could not remove leftover user live"
+fi
+getent group live >/dev/null 2>&1 && { groupdel live 2>/dev/null || true; }
 
 # Fresh pacman keyring for this machine (generated now, on the target).
 rm -rf /etc/pacman.d/gnupg

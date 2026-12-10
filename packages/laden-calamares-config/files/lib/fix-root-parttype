@@ -1,0 +1,39 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Runs on the live host (not in the chroot) after the bootloader step.
+# On BIOS + GPT, Calamares/KPMcore puts the "boot" flag on /, which KPMcore
+# writes as the EFI System Partition GUID. That makes the root partition look
+# like an ESP to firmware, systemd-gpt-auto-generator and other OSes.
+# Set the root partition back to "Linux root (x86-64)". No-op when the type
+# is already right or when / is not on a GPT disk.
+set -u
+log() { echo "laden-installer: $*"; }
+ROOT=${1:-}
+[[ -n $ROOT && -d $ROOT ]] || { log "fix-root-parttype: no target root given, skipping"; exit 0; }
+
+ESP=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
+LINUX_ROOT_X86_64=4f68bce3-e8cd-4db1-96e7-fbcaf984b709
+
+src=$(findmnt -no SOURCE "$ROOT" 2>/dev/null | head -n1)
+src=${src%%[*}
+# LUKS: walk down to the partition that holds the root mapping.
+part=$(lsblk -nrpso NAME,TYPE "$src" 2>/dev/null | awk '$2=="part" {print $1; exit}')
+[[ -n $part ]] || { log "fix-root-parttype: root $src is not on a partition, skipping"; exit 0; }
+disk=$(lsblk -nrpo PKNAME "$part" | head -n1)
+num=$(cat "/sys/class/block/${part##*/}/partition" 2>/dev/null || true)
+pttype=$(lsblk -nrpo PTTYPE "$disk" | head -n1)
+cur=$(lsblk -nrpo PARTTYPE "$part" | head -n1)
+[[ -n $disk && -n $num && $pttype == gpt ]] || { log "fix-root-parttype: $part is not on GPT ($pttype), skipping"; exit 0; }
+
+# Re-read the type from the table itself (udev may lag behind).
+t=$(sfdisk --part-type "$disk" "$num" 2>/dev/null) && [[ -n $t ]] && cur=${t,,}
+if [[ $cur == "$ESP" ]]; then
+    if sfdisk --quiet --no-reread --no-tell-kernel --part-type "$disk" "$num" "$LINUX_ROOT_X86_64"; then
+        log "root $part: GPT type ESP -> Linux root (x86-64)"
+    else
+        log "WARNING: could not set GPT type on $part"
+    fi
+else
+    log "root $part: GPT type ${cur:-unknown}, nothing to change"
+fi
+exit 0

@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Laden OS has no SELinux. Calamares' mount module calls chcon to copy SELinux
+# labels onto new mount points and warns for every mount when chcon is
+# missing. This no-op is on Calamares' PATH only (see laden-installer).
+exit 0
