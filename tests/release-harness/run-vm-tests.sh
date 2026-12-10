@@ -68,7 +68,7 @@ sleep 20; shot inst-done
 vsh "cat /root/.cache/calamares/session.log" 60 >"$OUT/calamares-session.log" || true
 grep -E 'displaymanager|systemctl|WARNING|ERROR' "$OUT/calamares-session.log" | tail -20 | tee -a "$OUT/run.log" || true
 log "checks inside the installed disk"
-vsh "set -e; root=\$(lsblk -lnpo NAME,PARTLABEL /dev/vda | awk '\$2==\"LADEN_ROOT\"{print \$1}'); echo root=\$root; echo parttype=\$(lsblk -no PARTTYPE \$root); mount -o subvol=@ \$root /mnt; cp /tmp/checks.sh /mnt/tmp/; chroot /mnt bash /tmp/checks.sh tester installed; rm -f /mnt/tmp/checks.sh; umount /mnt" 300 | grep -E '^(PASS|FAIL|os-release|root=|parttype=)' | tee "$OUT/checks-installed.txt"
+vsh "set -e; root=\$(lsblk -lnpo NAME,PARTLABEL /dev/vda | awk '\$2==\"LADEN_ROOT\"{print \$1}'); echo root=\$root; echo parttype=\$(sfdisk --part-type /dev/vda \${root##*vda} | tr A-Z a-z); mount -o subvol=@ \$root /mnt; cp /tmp/checks.sh /mnt/tmp/; chroot /mnt bash /tmp/checks.sh tester installed; rm -f /mnt/tmp/checks.sh; umount /mnt" 300 | grep -E '^(PASS|FAIL|os-release|root=|parttype=)' | tee "$OUT/checks-installed.txt"
 grep -qi 'parttype=4f68bce3-e8cd-4db1-96e7-fbcaf984b709' "$OUT/checks-installed.txt" && echo "PASS root GPT type Linux root (x86-64)" | tee -a "$OUT/checks-installed.txt" || echo "FAIL root GPT type" | tee -a "$OUT/checks-installed.txt"
 vsh "systemctl poweroff" 10 >/dev/null 2>&1 || true
 for _ in $(seq 30); do pgrep -f "laden-vm-$(basename "$OUT") " >/dev/null || break; sleep 2; done

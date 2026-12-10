@@ -9,11 +9,11 @@ if pgrep -x cs2 >/dev/null || pgrep -f 'Counter-Strike' >/dev/null; then
   echo "CS2 is running — refusing to build (pause until the game exits)." >&2; exit 3
 fi
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-RELEASE=${RELEASE:-1.0.2}
+RELEASE=${RELEASE:-1.0.3}
 VERSION=${RELEASE}-redteam
 NAME=laden-os-${VERSION}-x86_64.iso
 FINAL=$ROOT/build/out
-STAMP=$(date +%Y%m%d-%H%M%S)
+STAMP=${STAMP:-$(date +%Y%m%d-%H%M%S)}   # set STAMP to reuse a workdir that holds NOTES.md
 REL=$ROOT/build/release-${VERSION}-$STAMP
 WORK=$REL/work OUT=$REL/out PROF=$REL/profile CACHE=$REL/pkgcache LOG=$REL/build.log
 MIN_FREE_GB=40
