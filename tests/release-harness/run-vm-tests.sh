@@ -61,7 +61,7 @@ $V click 1000 728; sleep 4; shot inst-summary
 $V click $IX $IY; sleep 3; $V click $CX $CY
 log "installing"
 for _ in $(seq 120); do
-  if vsh "grep -q 'Starting job \"umount\"' /root/.cache/calamares/session.log" 15 >/dev/null 2>&1; then break; fi
+  if vsh "grep -qE 'Starting job \"(umount|Unmounting file systems)' /root/.cache/calamares/session.log" 15 >/dev/null 2>&1; then break; fi
   sleep 10
 done
 sleep 20; shot inst-done
