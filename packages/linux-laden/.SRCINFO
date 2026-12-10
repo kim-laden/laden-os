@@ -1,6 +1,6 @@
 pkgbase = linux-laden
 	pkgdesc = Laden OS kernel: CachyOS EEVDF + ThinLTO + AutoFDO, x86-64-v3, built from CachyOS sources
-	pkgver = 7.3.3
+	pkgver = 7.3.8
 	pkgrel = 1
 	epoch = 1
 	url = https://laden.no
@@ -32,15 +32,15 @@ pkgbase = linux-laden
 	options = !strip
 	options = !debug
 	options = !lto
-	source = https://github.com/CachyOS/linux/releases/download/cachyos-7.3.3-1/cachyos-7.3.3-1.tar.gz
-	source = https://github.com/CachyOS/linux/releases/download/cachyos-7.3.3-1/cachyos-7.3.3-1.tar.gz.asc
+	source = https://github.com/CachyOS/linux/releases/download/cachyos-7.3.8-1/cachyos-7.3.8-1.tar.gz
+	source = https://github.com/CachyOS/linux/releases/download/cachyos-7.3.8-1/cachyos-7.3.8-1.tar.gz.asc
 	source = config
 	source = https://raw.githubusercontent.com/cachyos/kernel-patches/master/7.3/misc/dkms-clang.patch
 	validpgpkeys = E18447AC260021D31F3FF6C4C8A2A4774B8B63C4
 	validpgpkeys = E8B9AA39F054E30E8290D492C3C4820857F654FE
-	b2sums = 15dfdf1513a06b087a9f8b9fee00a1e48fa95ee80caefc55d646a14cab1d0050a7c0c0209164fa42d79d3281143e559b148bc7c623a85328d3dd70aa01579c90
+	b2sums = 2c4431a2b5033832bb934845977ee8a6355228b41527fd70e0c3dc51453344c639710f28718e503a880b2273d8c82af5976ff20b8aabb3c1a372e3f37de89864
 	b2sums = SKIP
-	b2sums = 1b515d4ebf5c5990ad8142f444cbdaaed8835e77ac079073c5d915749fd9d35cf2c0e460bac912f3625c2215c2046ff817f84ab4db9675d758812a59a5d8250f
+	b2sums = 1eb61996eb4ca89dd51ac639754c723a96dcafc9d280cdcff9a9836daf455aee2862d99b21d90519fe21e08443773c765c6136d291bb885b4a4333d116d000af
 	b2sums = c992567bd7dd8553432be496ffa1c17e2f5ebe9c7edb51945cf977e1b742dd6517c210d8843bb82744ca705efd07f8027cd7dde41b50215ebd707a34aa81462e
 
 pkgname = linux-laden

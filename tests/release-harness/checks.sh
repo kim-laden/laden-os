@@ -28,6 +28,7 @@ t "laden-tunnels -2 (no pacman -Sy)" bash -c "pacman -Q laden-tunnels | grep -q 
 t "laden-branding -11" bash -c "pacman -Q laden-branding | grep -q ' 2026.11.09-11$'"
 t "laden-desktop -5 (plasma-login-manager)" bash -c "pacman -Q laden-desktop | grep -q ' 2026.11.09-5$'"
 t "laden-keyring -2" bash -c "pacman -Q laden-keyring | grep -q ' 2026.11.09-2$'"
+t "linux-laden 7.3.8" bash -c "pacman -Q linux-laden | grep -q ' 1:7.3.8-1$'"
 t "sddm not installed" bash -c "! pacman -Q sddm"
 t "no sandkasse tunnel files" bash -c "! ls /etc/systemd/system /usr/lib/systemd/system /usr/bin /usr/local/bin /etc 2>/dev/null | grep -qi sandkasse"
 t "plasma-login-manager installed" pacman -Q plasma-login-manager
