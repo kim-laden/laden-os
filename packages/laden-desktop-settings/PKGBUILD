@@ -1,7 +1,7 @@
 # Maintainer: Laden OS Repo <admin@laden.no>
 pkgname=laden-desktop-settings
 pkgver=2026.11.09
-pkgrel=14
+pkgrel=15
 pkgdesc='Laden OS KDE Plasma look-and-feel, color scheme, XDG defaults and fish config'
 arch=('any')
 url='https://laden.no'
@@ -58,7 +58,7 @@ package() {
   install -Dm0644 laden-os.fish       "${d}/etc/fish/conf.d/laden-os.fish"
 
   # Generic Laden Update icon (the tray itself now comes from the laden-update
-  # package; the old cachy-update overlay hook and menu overrides were dropped
+  # package; the old update overlay hook and menu overrides were dropped
   # in 2026.11.09-2 because laden-update / laden-kernel-manager /
   # laden-scheduler ship Laden-named entries themselves).
   install -Dm0644 "${_assets}/icons/tray/laden-update.svg" "${d}/usr/share/icons/hicolor/scalable/apps/laden-update.svg"

@@ -9,10 +9,6 @@ function fish_prompt
     set -l last_pipestatus $pipestatus
 
     if not set -q WEZTERM_PANE; and not set -q LADEN_PROMPT
-        if functions -q __cachyos_prompt
-            __cachyos_prompt
-            return
-        end
         set_color cyan; echo -n (prompt_pwd); set_color normal; echo -n ' > '
         return
     end

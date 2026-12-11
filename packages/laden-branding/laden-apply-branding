@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Laden OS: (re)apply identity + overlays that live in files owned by other
-# packages (filesystem, lsb-release, cachyos-settings). Called by pacman hooks
+# packages (filesystem, lsb-release). Called by pacman hooks
 # and laden-branding.install. Idempotent. Never touches any disk but this
 # system's own / and its /boot (must be on the same disk as /).
 set -u
@@ -21,10 +21,6 @@ identity() {
   put "$SHARE/os-identity/os-release"  /etc/os-release
   put "$SHARE/os-identity/os-release"  /usr/lib/os-release
   put "$SHARE/os-identity/lsb-release" /etc/lsb-release
-  # cachyos-settings owns /usr/share/icons/cachyos.svg; anything asking for
-  # the CachyOS logo by name gets the Laden logo instead.
-  [[ -e /usr/share/icons/cachyos.svg ]] && \
-    put /usr/share/icons/hicolor/scalable/apps/laden-os.svg /usr/share/icons/cachyos.svg
 }
 
 disk_of() { lsblk -no PKNAME "$1" 2>/dev/null | head -1; }

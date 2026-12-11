@@ -288,3 +288,15 @@ scripts/laden-repo-publish   # rsync to laden.no/repo/x86_64 after Laden approve
 - Whether the 1.0.4 ISO differs from 1.0.5 beyond the version and persistent-USB work; the 1.0.4 build folder is gone.
 - CachyOS-Settings file-level licenses (the package says GPL-1.0-only) before forking.
 - Legal reading of the Repository Usage Policy; ALHP terms; Arch's v3 schedule (no official date).
+
+## Note for future kernel rebuilds: pahole (2026-12-11)
+
+linux-laden and linux-laden-generic PKGBUILDs still have `makedepends+=('pahole>=1:1.32-2')`
+on the LTO path (the `--lang_exclude` fix for merged LTO compile units, needed for BTF).
+Only CachyOS ships pahole 1:1.32-2; Arch extra has 1:1.32-1. A kernel rebuild in the
+clean Arch-only chroot (scripts/laden-pkg-build) will therefore fail at dependency
+resolution until one of these is done: package a Laden pahole with that fix in [laden],
+wait for Arch to ship it, or drop the version and check that BTF still generates.
+The run-time `depends` on it was removed from the headers packages (1:7.3.8-2 are repacks
+of -1 with only that dependency dropped: scripts/laden-repack-headers-7.3.8-2); nvidia DKMS
+built for all three kernels with Arch's pahole during the 1.0.5 ISO build.
