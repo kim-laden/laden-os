@@ -69,5 +69,21 @@ default_image="/boot/initramfs-linux-laden-generic.img"
 PRESET
     log "CPU without x86-64-v3: linux-laden-generic + linux-lts fallback"
 fi
+# Every kernel left on the target gets its vmlinuz in /boot and a standard preset. The live
+# image keeps kernels only under /usr/lib/modules (mkarchiso moves /boot out), and the live
+# presets are archiso ones.
+rm -f /etc/mkinitcpio.d/*.preset
+for d in /usr/lib/modules/*/; do
+    [[ -f $d/pkgbase && -f $d/vmlinuz ]] || continue
+    kb=$(<"$d/pkgbase")
+    install -Dm0644 "$d/vmlinuz" "/boot/vmlinuz-$kb"
+    printf '# mkinitcpio preset file for %s (written by the Laden OS installer)\nALL_kver="/boot/vmlinuz-%s"\nPRESETS=('"'"'default'"'"')\ndefault_image="/boot/initramfs-%s.img"\n' "$kb" "$kb" "$kb" > "/etc/mkinitcpio.d/$kb.preset"
+    log "kernel $kb: /boot/vmlinuz-$kb + preset"
+done
+# a vmlinuz copied by unpackfs for a kernel that was just removed
+for f in /boot/vmlinuz-*; do
+    kb=${f#/boot/vmlinuz-}
+    pacman -Q "$kb" >/dev/null 2>&1 || { rm -f "$f"; log "removed stale $f"; }
+done
 log "target prepared"
 exit 0
