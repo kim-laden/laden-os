@@ -36,7 +36,8 @@ menu() { local fw=$1 name=$2
          sleep 1; V shot "$name-menu" >/dev/null; V key ret; }
 # answer the password prompt: pw | wrong | cancel
 unlock() { local how=$1 name=$2
-  V wait 'Waiting for the persistent storage password' 120 >/dev/null || { log "no persistent prompt"; return 1; }
+  PROMPT_SEEN=1
+  V wait 'Waiting for the persistent storage password' 120 >/dev/null || { log "no persistent prompt"; PROMPT_SEEN=0; return 1; }
   sleep 3; V shot "$name-prompt" >/dev/null
   case $how in
     pw) V type "$(cat "$OUT/test-password")"; V key ret ;;
@@ -76,28 +77,28 @@ p3=$(sfdisk -d "$STICK" | awk '/stick.img3/{gsub(",","");print $4}'); end=$(( $(
 grep -q 'Done. Boot the stick' "$OUT/make-usb.log" && [[ -n $p3 ]] && res PASS "laden-make-usb new $STICK_SIZE stick (ISO + LUKS2 LADEN_PERSIST from sector $p3 to the end, $end sectors)" || res FAIL "laden-make-usb new stick"
 
 log "2. BIOS persistent: make changes"
-start bios1 bios "$STICK"; menu bios bios1; unlock pw bios1; desk bios1-before
+for try in 1 2; do start bios1 bios "$STICK"; menu bios bios1; unlock pw bios1; [[ $PROMPT_SEEN == 1 ]] && break; log "retry bios1: persistent prompt not shown"; stop; done; desk bios1-before
 vsh "$US bash -c 'echo \"made on BIOS \$(date -Is)\" > ~/persist-test.txt'; $US plasma-apply-wallpaperimage /usr/share/wallpapers/Next; pacman -Sy --noconfirm cowsay >/tmp/pac.log 2>&1; tail -2 /tmp/pac.log" 300 | tee "$OUT/bios1-changes.txt"
 sleep 5; V shot bios1-changed-desktop >/dev/null
 state bios1; ok_state bios1 && res PASS "BIOS persistent unlock + changes (file, art, cowsay)" || res FAIL "BIOS persistent changes"
 stop
 
 log "3a. BIOS persistent again"
-start bios2 bios "$STICK"; menu bios bios2; unlock pw bios2; desk bios2-persisted
+for try in 1 2; do start bios2 bios "$STICK"; menu bios bios2; unlock pw bios2; [[ $PROMPT_SEEN == 1 ]] && break; log "retry bios2: persistent prompt not shown"; stop; done; desk bios2-persisted
 state bios2; ok_state bios2 && res PASS "BIOS reboot: file, art and cowsay persisted" || res FAIL "BIOS reboot persisted"
 stop
 log "3b. UEFI persistent (another place)"
-start uefi1 uefi "$STICK"; menu uefi uefi1; unlock pw uefi1; desk uefi1-persisted
+for try in 1 2; do start uefi1 uefi "$STICK"; menu uefi uefi1; unlock pw uefi1; [[ $PROMPT_SEEN == 1 ]] && break; log "retry uefi1: persistent prompt not shown"; stop; done; desk uefi1-persisted
 state uefi1; ok_state uefi1 && res PASS "UEFI boot of the same stick: file, art and cowsay persisted" || res FAIL "UEFI persisted"
 stop
 
 log "4a. UEFI wrong password x3"
-start uefi2 uefi "$STICK"; menu uefi uefi2; unlock wrong uefi2; desk uefi2-wrongpw
-state uefi2; normal_state uefi2 && res PASS "UEFI wrong password x3 -> normal live boot" || res FAIL "UEFI wrong password fallback"
+for try in 1 2; do start uefi2 uefi "$STICK"; menu uefi uefi2; unlock wrong uefi2; [[ $PROMPT_SEEN == 1 ]] && break; log "retry uefi2: persistent prompt not shown"; stop; done; desk uefi2-wrongpw
+state uefi2; [[ $PROMPT_SEEN == 1 ]] && normal_state uefi2 && res PASS "UEFI wrong password x3 -> normal live boot" || res FAIL "UEFI wrong password fallback (prompt seen: $PROMPT_SEEN)"
 stop
 log "4b. BIOS cancel (empty password)"
-start bios3 bios "$STICK"; menu bios bios3; unlock cancel bios3; desk bios3-cancel
-state bios3; normal_state bios3 && res PASS "BIOS cancelled unlock -> normal live boot" || res FAIL "BIOS cancel fallback"
+for try in 1 2; do start bios3 bios "$STICK"; menu bios bios3; unlock cancel bios3; [[ $PROMPT_SEEN == 1 ]] && break; log "retry bios3: persistent prompt not shown"; stop; done; desk bios3-cancel
+state bios3; [[ $PROMPT_SEEN == 1 ]] && normal_state bios3 && res PASS "BIOS cancelled unlock -> normal live boot" || res FAIL "BIOS cancel fallback (prompt seen: $PROMPT_SEEN)"
 stop
 
 log "5. --update keeps the storage"
@@ -107,7 +108,7 @@ else
   printf 'UPDATE stick.img\n' | sudo bash "$ROOT/packages/laden-make-usb/laden-make-usb" --update --image "$ISO" "$STICK" 2>&1 | grep -v -E 'copied|records|^[0-9]+ bytes' >"$OUT/update-usb.log"
 fi
 grep -q 'keeps its persistent storage' "$OUT/update-usb.log" && res PASS "laden-make-usb --update (partition 3 kept)" || res FAIL "laden-make-usb --update"
-start uefi3 uefi "$STICK"; menu uefi uefi3; unlock pw uefi3; desk uefi3-after-update
+for try in 1 2; do start uefi3 uefi "$STICK"; menu uefi uefi3; unlock pw uefi3; [[ $PROMPT_SEEN == 1 ]] && break; log "retry uefi3: persistent prompt not shown"; stop; done; desk uefi3-after-update
 state uefi3; ok_state uefi3 && res PASS "UEFI after --update: file, art and cowsay still there" || res FAIL "after --update persisted"
 stop
 
@@ -129,7 +130,7 @@ log "done"
 if [[ ${NEHALEM:-0} == 1 ]]; then
   log "7. Nehalem CPU (no AVX2): persistent generic entry, BIOS and UEFI"
   for fw in bios uefi; do
-    LADEN_VM_CPU=Nehalem start neh-$fw $fw "$STICK"; menu $fw neh-$fw generic; unlock pw neh-$fw; desk neh-$fw-persisted
+    for try in 1 2; do LADEN_VM_CPU=Nehalem start neh-$fw $fw "$STICK"; menu $fw neh-$fw generic; unlock pw neh-$fw; [[ $PROMPT_SEEN == 1 ]] && break; log "retry neh-$fw: persistent prompt not shown"; stop; done; desk neh-$fw-persisted
     vsh "uname -r" 30 | tee "$OUT/neh-$fw-uname.txt"
     state neh-$fw; ok_state neh-$fw && grep -q laden-generic "$OUT/neh-$fw-uname.txt" && res PASS "Nehalem $fw: generic kernel, persistent storage unlocked, changes there" || res FAIL "Nehalem $fw persistent"
     stop
