@@ -13,7 +13,7 @@ t "os-release 1.0.5" grep -q 'VERSION_ID="1.0.5"' /etc/os-release
 t "pacman.conf has [blackarch]" grep -q '^\[blackarch\]' /etc/pacman.conf
 t "blackarch keyring populated" bash -c "pacman-key --list-keys 2>/dev/null | grep -qi blackarch"
 t "laden-update 4.4.7-6 (fail-safe)" bash -c "pacman -Q laden-update | grep -q ' 4.4.7-6$' && test -x /usr/lib/laden-update/laden-safe-pacman"
-t "laden-desktop-settings -14" bash -c "pacman -Q laden-desktop-settings | grep -q ' 2026.11.09-14$'"
+t "laden-desktop-settings -15" bash -c "pacman -Q laden-desktop-settings | grep -q ' 2026.11.09-15$'"
 t "laden-menu -10" bash -c "pacman -Q laden-menu | grep -q ' 2026.11.09-10$'"
 t "laden-pentest -4" bash -c "pacman -Q laden-pentest | grep -q ' 2026.11.09-4$'"
 if [[ $mode == installed ]]; then   # target-finish removes the installer from the installed system
@@ -26,7 +26,7 @@ else
   t "live display-manager -> plasmalogin" bash -c "readlink /etc/systemd/system/display-manager.service | grep -q plasmalogin.service"
 fi
 t "laden-tunnels -3 (no pacman -Sy)" bash -c "pacman -Q laden-tunnels | grep -q ' 1.0.0-3$' && ! grep -q 'pacman -Sy ' /usr/bin/laden-setup-rustdesk"
-t "laden-branding -14" bash -c "pacman -Q laden-branding | grep -q ' 2026.11.09-14$'"
+t "laden-branding -15" bash -c "pacman -Q laden-branding | grep -q ' 2026.11.09-15$'"
 t "laden-desktop -7 (chromium, discover, compact pager)" bash -c "pacman -Q laden-desktop | grep -q ' 2026.11.09-7$'"
 t "laden-keyring -3" bash -c "pacman -Q laden-keyring | grep -q ' 2026.11.09-3$'"
 t "sddm not installed" bash -c "! pacman -Q sddm"

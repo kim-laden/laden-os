@@ -8,9 +8,21 @@ KEY=${LADEN_GPGKEY:-BE87AF39CC3C4610DEA910EC106B6FC0D1FF397F}
 IN=${LADEN_STAGING:-$ROOT/build/pkgs-staging}; REPO=${LADEN_REPO_DIR:-$ROOT/repo/x86_64}
 mkdir -p "$REPO"
 gpg --dearmor < "$ROOT/packages/laden-keyring/laden.gpg" > /tmp/laden-stage-kr.$$; trap 'rm -f /tmp/laden-stage-kr.$$' EXIT
+# skip files the db already lists: re-adding the same file with --remove deletes it
+have=$( [[ -f $REPO/laden.db.tar.zst ]] && bsdtar -xOf "$REPO/laden.db.tar.zst" --include='*/desc' | awk '/%FILENAME%/{getline;print}' )
 files=()
 for f in "$IN"/*.pkg.tar.zst; do
   [[ -e $f ]] || continue
+  grep -qxF "$(basename "$f")" <<<"$have" && [[ -e $REPO/$(basename "$f") ]] && continue
+  # only the newest build of each package in the staging dir
+  n=$(bsdtar -xOf "$f" .PKGINFO | awk -F' = ' '$1=="pkgname"{print $2}'); v=$(bsdtar -xOf "$f" .PKGINFO | awk -F' = ' '$1=="pkgver"{print $2}')
+  newer=0
+  for g in "$IN/$n"-[0-9]*.pkg.tar.zst; do
+    [[ $g == "$f" ]] && continue
+    [[ $(bsdtar -xOf "$g" .PKGINFO | awk -F' = ' '$1=="pkgname"{print $2}') == "$n" ]] || continue
+    (( $(vercmp "$(bsdtar -xOf "$g" .PKGINFO | awk -F' = ' '$1=="pkgver"{print $2}')" "$v") > 0 )) && { newer=1; break; }
+  done
+  (( newer )) && continue
   gpgv --keyring /tmp/laden-stage-kr.$$ "$f.sig" "$f" >/dev/null 2>&1 || { echo "bad/missing signature: $f" >&2; exit 1; }
   cp -n "$f" "$f.sig" "$REPO/"; files+=("$REPO/$(basename "$f")")
 done
