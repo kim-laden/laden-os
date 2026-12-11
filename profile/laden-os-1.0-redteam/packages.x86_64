@@ -1,4 +1,4 @@
-# Laden OS 1.0.3 (Red Team, the one edition). One package per line.
+# Laden OS 1.0.4 (Red Team, the one edition). One package per line.
 # --- base, kernel, firmware
 base
 linux-laden
@@ -41,7 +41,7 @@ laden-calamares-config
 plasma-login-manager
 kdialog
 # --- apps
-firefox
+chromium
 wezterm
 ttf-jetbrains-mono
 ttf-meslo-nerd
@@ -50,6 +50,10 @@ gwenview
 okular
 partitionmanager
 plasma-systemmonitor
+kdeplasma-addons
+plasma6-applets-compact-pager
+discover
+flatpak
 xdg-user-dirs
 bluez
 bluez-utils

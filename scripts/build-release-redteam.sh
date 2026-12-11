@@ -9,7 +9,7 @@ if pgrep -x cs2 >/dev/null || pgrep -f 'Counter-Strike' >/dev/null; then
   echo "CS2 is running — refusing to build (pause until the game exits)." >&2; exit 3
 fi
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-RELEASE=${RELEASE:-1.0.3}
+RELEASE=${RELEASE:-1.0.4}
 VERSION=${RELEASE}-redteam
 NAME=laden-os-${VERSION}-x86_64.iso
 FINAL=$ROOT/build/out

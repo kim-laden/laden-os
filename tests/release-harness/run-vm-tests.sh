@@ -35,6 +35,15 @@ $V key alt-q; sleep 8; shot live-alt-q
 vsh "ps -eo args | grep -E '^/usr/bin/wezterm-gui' | grep -v grep" 30 | tee "$OUT/alt-q-process.txt"
 vsh "pkill -f wezterm-gui; true" 20 >/dev/null; sleep 2
 $V click 18 16; sleep 3; $V click 73 285; sleep 2; shot live-menu-redteam; $V key esc
+# 1.0.4: default browser and X/Y/Z desktops in the live session (as the live user)
+US='u=$(id -u live); runuser -u live -- env XDG_RUNTIME_DIR=/run/user/$u DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$u/bus WAYLAND_DISPLAY=wayland-0'
+vsh "$US xdg-settings get default-web-browser; $US kreadconfig6 --file kdeglobals --group General --key BrowserApplication" 30 | tee "$OUT/browser-live.txt"
+vsh "$US qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.count; $US qdbus6 --literal org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.desktops" 30 | tee "$OUT/desktops-live.txt"
+$V click 1268 16; sleep 2; shot live-desk-z
+vsh "$US qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.current" 30 | tee "$OUT/desktop-after-click-z-live.txt"
+$V click 1206 16; sleep 2; shot live-desk-x
+vsh "$US qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.current" 30 | tee "$OUT/desktop-after-click-x-live.txt"
+vsh "$US xdg-mime query default x-scheme-handler/https; $US xdg-mime query default text/html" 30 | tee "$OUT/xdg-mime-live.txt"
 
 if [[ $INSTALL != install ]]; then stop_vm; log "done (live only)"; exit 0; fi
 
@@ -50,7 +59,7 @@ $V click 334 180; sleep 4; shot inst-erase
 $V click 1000 728; sleep 4
 $V click 423 160; $V type Tester
 $V click 423 224; $V key ctrl-a; $V type tester
-$V click 423 288; $V key ctrl-a; $V type laden102
+$V click 423 288; $V key ctrl-a; $V type laden104
 $V click 423 352; $V type "$P"
 $V click 629 352; $V type "$P"
 sleep 1; shot inst-users
@@ -78,6 +87,9 @@ start_vm disk
 sleep 75; shot greeter
 $V click 640 600; sleep 2; shot greeter-login
 $V type "$P"; $V key ret; sleep 30; shot installed-desktop
+$V click 1268 16; sleep 2; shot installed-desk-z
+$V click 171 16; sleep 15; shot installed-chromium-launcher
+$V click 1206 16; sleep 2; shot installed-desk-x
 $V key alt-t; sleep 6; shot installed-alt-t
 $V key alt-q; sleep 8; shot installed-alt-q
 stop_vm
