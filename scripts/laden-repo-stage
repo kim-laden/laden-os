@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# laden-repo-stage: add the newest signed packages from build/pkgs-staging to the local
+# staging repo (repo/x86_64, signed db) and print what would change on laden.no.
+# Local only: publishing to laden.no stays a separate, approved step.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+KEY=${LADEN_GPGKEY:-BE87AF39CC3C4610DEA910EC106B6FC0D1FF397F}
+IN=${LADEN_STAGING:-$ROOT/build/pkgs-staging}; REPO=${LADEN_REPO_DIR:-$ROOT/repo/x86_64}
+mkdir -p "$REPO"
+gpg --dearmor < "$ROOT/packages/laden-keyring/laden.gpg" > /tmp/laden-stage-kr.$$; trap 'rm -f /tmp/laden-stage-kr.$$' EXIT
+files=()
+for f in "$IN"/*.pkg.tar.zst; do
+  [[ -e $f ]] || continue
+  gpgv --keyring /tmp/laden-stage-kr.$$ "$f.sig" "$f" >/dev/null 2>&1 || { echo "bad/missing signature: $f" >&2; exit 1; }
+  cp -n "$f" "$f.sig" "$REPO/"; files+=("$REPO/$(basename "$f")")
+done
+(( ${#files[@]} )) || { echo "nothing to stage"; exit 0; }
+repo-add --sign --key "$KEY" --verify --remove "$REPO/laden.db.tar.zst" "${files[@]}"
+echo "== staged in $REPO; compare with the live repo before asking Laden to publish:"
+curl -fsSL https://laden.no/repo/x86_64/laden.db.tar.zst 2>/dev/null | bsdtar -tf - 2>/dev/null | sed 's|/.*||' | sort -u > /tmp/live.$$ || true
+bsdtar -tf "$REPO/laden.db.tar.zst" | sed 's|/.*||' | sort -u | comm -13 /tmp/live.$$ - | sed 's/^/new: /'; rm -f /tmp/live.$$

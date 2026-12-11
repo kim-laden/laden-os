@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# laden-pkg-build PKG [PKG...]: build packages/<PKG> in a clean Arch chroot (devtools,
+# Arch core/extra/multilib only, generic x86-64 flags), sign with the Laden key on this
+# machine, and write a source tarball (GPL source offer). Output: build/pkgs-staging/.
+# Needs devtools (makechrootpkg/mkarchroot) on the build host, or LADEN_DEVTOOLS=<dir>
+# pointing at an extracted devtools package (as build/host-tools does for archiso).
+# Never publishes. Kernel builds take about an hour each.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+KEY=${LADEN_GPGKEY:-BE87AF39CC3C4610DEA910EC106B6FC0D1FF397F}
+OUT=${LADEN_STAGING:-$ROOT/build/pkgs-staging}; SRC=$OUT/src
+CHROOT=${LADEN_CHROOT:-/var/tmp/laden-chroot}
+[[ -n ${LADEN_DEVTOOLS:-} ]] && export PATH="$LADEN_DEVTOOLS/usr/bin:$PATH"
+for t in makechrootpkg mkarchroot; do command -v $t >/dev/null || { echo "laden-pkg-build: $t missing (install devtools or set LADEN_DEVTOOLS)" >&2; exit 2; }; done
+gpg --list-secret-keys "$KEY" >/dev/null || { echo "signing key not available" >&2; exit 2; }
+(( $# )) || { echo "usage: laden-pkg-build PKG..." >&2; exit 2; }
+mkdir -p "$OUT" "$SRC"
+[[ -d $CHROOT/root ]] || { mkdir -p "$CHROOT"; mkarchroot "$CHROOT/root" base-devel; }
+arch-nspawn "$CHROOT/root" pacman -Syu --noconfirm
+# local Laden-only build deps (e.g. laden-calamares needs ckbcomp) come from the staging repo
+deps=(); for f in "$OUT"/*.pkg.tar.zst; do [[ -e $f ]] && deps+=(-I "$f"); done
+for p in "$@"; do
+  d=$ROOT/packages/$p; [[ -f $d/PKGBUILD ]] || { echo "no packages/$p" >&2; exit 2; }
+  [[ -x $d/make-generic.sh ]] && "$d/make-generic.sh"
+  ( cd "$d"
+    export PACKAGER="Laden OS Repo <admin@laden.no>" PKGDEST="$OUT" SRCPKGDEST="$SRC" GPGKEY="$KEY"
+    makechrootpkg -c -r "$CHROOT" "${deps[@]}" -- --noconfirm
+    makepkg --allsource -f --noconfirm )
+  for f in "$OUT"/"$p"-*.pkg.tar.zst "$SRC"/"$p"-*.src.tar.gz; do
+    [[ -e $f && ! -e $f.sig ]] && gpg --batch --yes --local-user "$KEY" --detach-sign "$f"
+  done
+done
+echo "built into $OUT (sources in $SRC). Next: scripts/laden-repo-stage"

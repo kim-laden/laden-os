@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# laden-pkg-check: report which packages/<pkg> have a newer upstream than what the
+# local staging repo (repo/x86_64) holds. Read-only: no builds, no signing, no publishing.
+# Exit 0 = all current, 10 = something to rebuild, 2 = errors. Report: build/pkg-check/latest.txt
+set -uo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd); OUT=$ROOT/build/pkg-check; mkdir -p "$OUT"
+rep=$OUT/latest.txt; : > "$rep"; new=0; err=0
+for d in "$ROOT"/packages/*/; do
+  p=$(basename "$d"); f=$d/upstream.conf; [[ -f $f ]] || continue
+  kind=$(sed -n 's/^kind=//p' "$f"); src=$(sed -n 's/^source=//p' "$f"); ref=$(sed -n 's/^ref=//p' "$f")
+  case $kind in
+    cachyos-git) r=$(bash "$d/check-new-cachyos-kernel" 2>&1); rc=$?; [[ $rc == 10 ]] && new=1; [[ $rc == 2 ]] && err=1; msg=$r ;;
+    git-commit) up=$(git ls-remote "$src" "${ref:-HEAD}" 2>/dev/null | awk 'NR==1{print $1}')
+                pin=$(sed -n "s/^_commit=\([0-9a-f]*\).*/\1/p" "$d/PKGBUILD" | head -1)
+                if [[ -z $up ]]; then msg="ERROR: cannot reach $src"; err=1
+                elif [[ $up != "$pin" ]]; then msg="new commit $up (pinned ${pin:-none})"; new=1; else msg="up to date ($pin)"; fi ;;
+    git-tag)    up=$(git ls-remote --tags --refs "$src" 2>/dev/null | awk -F/ '{print $NF}' | sort -V | tail -1)
+                cur=$(sed -n 's/^pkgver=//p' "$d/PKGBUILD" | head -1)
+                if [[ -z $up ]]; then msg="ERROR: cannot reach $src"; err=1
+                elif [[ ${up#v} != "$cur" ]]; then msg="upstream tag $up (have $cur)"; new=1; else msg="up to date ($cur)"; fi ;;
+    aur)        up=$(curl -fsSL "https://aur.archlinux.org/rpc/v5/info?arg[]=$src" | python3 -c 'import sys,json;r=json.load(sys.stdin)["results"];print(r[0]["Version"] if r else "")' 2>/dev/null)
+                cur=$(sed -n 's/^pkgver=//p;s/^pkgrel=//p' "$d/PKGBUILD" | paste -sd-)
+                if [[ -z $up ]]; then msg="ERROR: AUR lookup failed"; err=1
+                elif [[ $up != "$cur" ]]; then msg="AUR $up (have $cur)"; new=1; else msg="up to date ($cur)"; fi ;;
+    *) msg="$kind: ${ref:-manual}" ;;
+  esac
+  printf '%-32s %s\n' "$p" "$msg" | tee -a "$rep"
+done
+echo "checked $(date -Is)" >> "$rep"
+(( err )) && exit 2; (( new )) && exit 10; exit 0
