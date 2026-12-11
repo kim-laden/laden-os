@@ -21,10 +21,7 @@ if [[ -z $conf ]]; then
     exit 0
 fi
 
-sed -i -e 's|^/+CachyOS$|/+Laden OS|' \
-       -e 's|^# CachyOS Limine theme$|# Laden OS Limine theme|' \
-       -e '/^# Author: diegons490/d' \
-       -e 's|^interface_branding:.*|interface_branding: Laden OS|' \
+sed -i -e 's|^interface_branding:.*|interface_branding: Laden OS|' \
        -e 's|^term_palette: .*|term_palette: 050b09;ff5f5f;39ffb0;f9e2af;5fafff;f5c2e7;94e2d5;e9fff5|' \
        -e 's|^term_foreground: .*|term_foreground: e9fff5|' "$conf"
 
@@ -137,7 +134,7 @@ if [[ ! -d /sys/firmware/efi ]]; then
     # Limine BIOS reads limine.conf, limine-bios.sys and the kernels from the
     # same FAT partition, so they must all be on the /boot filesystem.
     # limine-update copies it to /boot/<machine-id>/linux-laden/vmlinuz.
-    if ! find /boot -maxdepth 3 \( -path "*/linux-laden/vmlinuz" -o -name vmlinuz-linux-laden \) | grep -q .; then
+    if ! find /boot -maxdepth 3 \( -path "*/linux-laden/vmlinuz" -o -path "*/linux-laden-generic/vmlinuz" -o -name 'vmlinuz-linux-laden*' \) | grep -q .; then
         log "ERROR: no linux-laden kernel on /boot after limine-update"
         exit 1
     fi

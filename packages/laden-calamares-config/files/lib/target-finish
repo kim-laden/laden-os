@@ -9,7 +9,7 @@ sed 's|/usr/lib/laden-installer/laden-firstboot|/usr/local/lib/laden/laden-first
 systemctl enable laden-firstboot.service
 rm -rf /usr/share/laden-installer/pkgs
 # Remove the installer itself (plain -R, no cascade).
-for p in laden-calamares-config laden-calamares cachyos-calamares calamares; do
+for p in laden-calamares-config laden-calamares calamares; do
     pacman -Q "$p" >/dev/null 2>&1 && pacman -R --noconfirm "$p"
 done
 rm -f /etc/resolv.conf && ln -sf /run/NetworkManager/resolv.conf /etc/resolv.conf 2>/dev/null || true

@@ -34,7 +34,7 @@ getent group live >/dev/null 2>&1 && { groupdel live 2>/dev/null || true; }
 # Fresh pacman keyring for this machine (generated now, on the target).
 rm -rf /etc/pacman.d/gnupg
 pacman-key --init
-pacman-key --populate archlinux cachyos laden blackarch
+pacman-key --populate archlinux laden blackarch
 
 # Live-only packages. Plain -R: nothing else is removed with them.
 for p in mkinitcpio-archiso; do
@@ -48,5 +48,26 @@ ALL_kver="/boot/vmlinuz-linux-laden"
 PRESETS=('default')
 default_image="/boot/initramfs-linux-laden.img"
 PRESET
+
+# Kernel by CPU level: x86-64-v3 (AVX2+BMI2+FMA+MOVBE) -> linux-laden (fast, default),
+# older CPUs -> linux-laden-generic. Stock Arch linux-lts stays as the fallback on both.
+if grep -qw avx2 /proc/cpuinfo && grep -qw bmi2 /proc/cpuinfo && grep -qw fma /proc/cpuinfo && grep -qw movbe /proc/cpuinfo; then
+    for p in linux-laden-generic-headers linux-laden-generic; do
+        pacman -Q "$p" >/dev/null 2>&1 && pacman -R --noconfirm "$p"
+    done
+    log "x86-64-v3 CPU: linux-laden (fast) + linux-lts fallback"
+else
+    for p in linux-laden-headers linux-laden; do
+        pacman -Q "$p" >/dev/null 2>&1 && pacman -R --noconfirm "$p"
+    done
+    rm -f /etc/mkinitcpio.d/linux-laden.preset
+    cat > /etc/mkinitcpio.d/linux-laden-generic.preset <<'PRESET'
+# mkinitcpio preset file for linux-laden-generic (written by the Laden OS installer)
+ALL_kver="/boot/vmlinuz-linux-laden-generic"
+PRESETS=('default')
+default_image="/boot/initramfs-linux-laden-generic.img"
+PRESET
+    log "CPU without x86-64-v3: linux-laden-generic + linux-lts fallback"
+fi
 log "target prepared"
 exit 0

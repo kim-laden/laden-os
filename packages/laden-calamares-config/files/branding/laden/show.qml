@@ -53,7 +53,7 @@ Presentation {
 
     LadenSlide {
         heading: "Welcome to Laden OS"
-        body: "A KDE Plasma desktop tuned for speed, based on CachyOS and Arch Linux. Sit back while your new system is set up."
+        body: "A KDE Plasma desktop tuned for speed, based on Arch Linux. Sit back while your new system is set up."
     }
     LadenSlide {
         heading: "Laden Update keeps you current"

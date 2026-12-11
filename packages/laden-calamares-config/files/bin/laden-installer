@@ -1,10 +1,7 @@
 #!/bin/bash
 # Start the Laden OS installer (Calamares) from the live session.
-if ! grep -qw avx2 /proc/cpuinfo || ! grep -qw bmi2 /proc/cpuinfo; then
-    msg="Laden OS needs an x86-64-v3 CPU (AVX2), like Intel Haswell / AMD Zen or newer."
-    command -v kdialog >/dev/null && kdialog --error "$msg" || echo "$msg" >&2
-    exit 1
-fi
+# Any 64-bit CPU is fine: CPUs without x86-64-v3 (AVX2/BMI2) get the generic
+# kernel linux-laden-generic (chosen in target-prepare), others the fast linux-laden.
 log=/tmp/laden-installer.log
 # BIOS boot: Limine needs a FAT32 /boot. Also applied at live boot by
 # laden-firmware-partition.service so a direct calamares launch still works.
