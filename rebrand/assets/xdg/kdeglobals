@@ -2,6 +2,7 @@
 ColorScheme=LadenDark
 TerminalApplication=lcp
 TerminalService=lcp.desktop
+BrowserApplication=chromium.desktop
 
 [Icons]
 Theme=breeze-dark

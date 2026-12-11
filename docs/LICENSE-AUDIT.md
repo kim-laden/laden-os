@@ -29,6 +29,7 @@ unless a path below says otherwise. Full texts live under `LICENSES/`.
 | `rebrand/assets/icons/`, `wallpapers/`, `plymouth/`, `limine/`, splash | Laden branding | **LicenseRef-LadenAS-Branding** | Forks must rebrand |
 | `rebrand/assets/LadenDark.colors`, look-and-feel colors | Adapted from KDE Breeze | **LGPL-2.0-or-later** | Upstream SPDX copyright lines retained |
 | `rebrand/` scripts | Laden | MIT | `rebrand/lib/reapply-branding` hardcodes `/home/laden/Projects/...` (fix before public) |
+| `packages/plasma6-applets-compact-pager/` | Packaging of upstream **Compact Pager** v3.14 (Tino Lorenz, Diego Miguel), unmodified | **GPL-3.0-or-later** (files GPL-2.0-or-later / GPL-3.0-or-later) | PKGBUILD only in git; upstream LICENSE installed to /usr/share/licenses |
 | `packages/laden-update/` | Fork of CachyOS **cachy-update** (GPL-3) / Arch-Update | **GPL-3.0-or-later** | Upstream LICENSE verified GPL-3; see `packages/laden-update/LICENSE` |
 | `packages/laden-scheduler/` | Fork of CachyOS **scx-manager** | **GPL-3.0-or-later** | Upstream LICENSE verified GPL-3 |
 | `packages/laden-kernel-manager/` | Fork of CachyOS **kernel-manager** | **GPL-3.0-or-later** | Upstream LICENSE verified GPL-3 |

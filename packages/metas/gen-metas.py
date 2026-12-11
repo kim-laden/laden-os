@@ -4,7 +4,7 @@ Hard depends = small essentials (all resolvable from the configured repos);
 everything big or optional goes to optdepends.  Edit the lists here, re-run."""
 import os
 VER, REL = "2026.11.09", "1"
-RELS = {"desktop": "5", "gaming": "2", "streaming": "2", "pentest": "3"}  # per-meta pkgrel bumps
+RELS = {"desktop": "6", "gaming": "2", "streaming": "2", "pentest": "3"}  # per-meta pkgrel bumps
 B = "[blackarch]"
 M = {
  "desktop": ("Laden OS base desktop: KDE Plasma, Laden branding, tools and audio", [
@@ -14,13 +14,13 @@ M = {
    "powerdevil","kscreen","kde-gtk-config","breeze-gtk","xdg-desktop-portal-kde",
    "dolphin","konsole","ark","spectacle","networkmanager",
    "pipewire","pipewire-pulse","pipewire-alsa","wireplumber",
-   "fish","fastfetch","noto-fonts","noto-fonts-emoji","ttf-jetbrains-mono"], [
+   "fish","fastfetch","noto-fonts","noto-fonts-emoji","ttf-jetbrains-mono",
+   "kdeplasma-addons","plasma6-applets-compact-pager","discover","flatpak","chromium"], [
    ("linux-laden","Laden kernel (default boot entry)"),
    ("linux-laden-headers","headers for DKMS modules (NVIDIA, xpadneo)"),
    ("linux-cachyos-lts","fallback LTS kernel"),
    ("limine","bootloader"),("plymouth","boot splash"),
-   ("wezterm","Laden default terminal"),("kate","text editor"),("firefox","web browser"),
-   ("flatpak","Flatpak apps"),("discover","software center"),
+   ("wezterm","Laden default terminal"),("kate","text editor"),
    ("btrfs-assistant","btrfs snapshots GUI"),("snapper","btrfs snapshots"),
    ("paru","AUR helper"),("yay","AUR helper"),("chwd","hardware/driver detection"),
    ("power-profiles-daemon","power profiles"),("ananicy-cpp","process priority daemon"),

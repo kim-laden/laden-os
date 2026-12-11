@@ -4,3 +4,11 @@ theme=__aurorae__svg__exposeairdark
 
 [Windows]
 BorderlessMaximizedWindows=true
+
+# Three virtual desktops X, Y, Z (the Compact Pager top right), as on ladenx
+[Desktops]
+Number=3
+Rows=1
+Name_1=X
+Name_2=Y
+Name_3=Z

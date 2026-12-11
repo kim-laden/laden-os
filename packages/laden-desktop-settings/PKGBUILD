@@ -1,7 +1,7 @@
 # Maintainer: Laden OS Repo <admin@laden.no>
 pkgname=laden-desktop-settings
 pkgver=2026.11.09
-pkgrel=12
+pkgrel=13
 pkgdesc='Laden OS KDE Plasma look-and-feel, color scheme, XDG defaults and fish config'
 arch=('any')
 url='https://laden.no'
@@ -10,7 +10,7 @@ depends=('laden-branding' 'bash' 'laden-terminal' 'laden-theme-exposeair')
 optdepends=('plasma-desktop: Laden look-and-feel'
             'fish: Laden shell config'
             'laden-update: Laden Update tray updater')
-backup=('etc/xdg/kdeglobals' 'etc/xdg/ksplashrc' 'etc/xdg/kwinrc' 'etc/xdg/kglobalshortcutsrc' 'etc/xdg/kscreenlockerrc')
+backup=('etc/xdg/kdeglobals' 'etc/xdg/mimeapps.list' 'etc/xdg/ksplashrc' 'etc/xdg/kwinrc' 'etc/xdg/kglobalshortcutsrc' 'etc/xdg/kscreenlockerrc')
 source=('laden-config.fish' 'laden-colors.fish' 'laden-os.fish'
         '00-laden-config.fish' 'compat-laden-config.fish')
 sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
@@ -32,7 +32,9 @@ package() {
   # XDG defaults for new users / fallbacks
   install -Dm0644 "${_assets}/xdg/kdeglobals" "${d}/etc/xdg/kdeglobals"
   install -Dm0644 "${_assets}/xdg/ksplashrc"  "${d}/etc/xdg/ksplashrc"
-  # Expose Air Dark window decoration (laden-theme-exposeair), as on ladenx
+  # Chromium is the default web browser (Firefox is not shipped)
+  install -Dm0644 "${_assets}/xdg/mimeapps.list" "${d}/etc/xdg/mimeapps.list"
+  # Expose Air Dark window decoration (laden-theme-exposeair) and the X/Y/Z virtual desktops, as on ladenx
   install -Dm0644 "${_assets}/xdg/kwinrc"     "${d}/etc/xdg/kwinrc"
   # Lock screen shows the Laden OS art (v5), as on ladenx
   install -Dm0644 "${_assets}/xdg/kscreenlockerrc" "${d}/etc/xdg/kscreenlockerrc"

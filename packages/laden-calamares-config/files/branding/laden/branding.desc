@@ -13,9 +13,9 @@ navigation: widget
 strings:
     productName:         "Laden OS"
     shortProductName:    "Laden OS"
-    version:             "1.0.3"
-    shortVersion:        "1.0.3"
-    versionedName:       "Laden OS 1.0.3"
+    version:             "1.0.4"
+    shortVersion:        "1.0.4"
+    versionedName:       "Laden OS 1.0.4"
     shortVersionedName:  "Laden OS 1.0"
     bootloaderEntryName: "Laden OS"
     productUrl:          "https://laden.no"

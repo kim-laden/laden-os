@@ -167,4 +167,4 @@ TOP = [
   ("help","Help","Guides and documentation", {"cats_any":["Documentation"], "not_cats":["System"]}),
 ]
 FAVORITES = ["steam.desktop","Counter-Strike 2.desktop","com.obsproject.Studio.desktop","org.kde.kdenlive.desktop",
-             "blender.desktop","lcp.desktop","firefox.desktop","org.kde.dolphin.desktop","arch-update.desktop"]
+             "blender.desktop","lcp.desktop","chromium.desktop","org.kde.dolphin.desktop","arch-update.desktop"]

@@ -1,0 +1,25 @@
+# Maintainer: Laden OS Repo <admin@laden.no>
+# Upstream: Tino Lorenz, Diego Miguel (https://github.com/tilorenz/compact_pager)
+# Packaged unmodified for the Laden OS top panel (X/Y/Z desktop switcher, top right).
+pkgname=plasma6-applets-compact-pager
+_plugin=com.github.tilorenz.compact_pager
+pkgver=3.14
+pkgrel=1
+pkgdesc='Compact Pager: a small virtual desktop switcher for the KDE Plasma 6 panel'
+arch=('any')
+url='https://github.com/tilorenz/compact_pager'
+# Source files are GPL-2.0-or-later and GPL-3.0-or-later; the package as a whole is GPL-3.0-or-later.
+license=('GPL-3.0-or-later' 'GPL-2.0-or-later')
+depends=('plasma-workspace' 'libplasma')
+source=("compact_pager-${pkgver}.tar.gz::https://github.com/tilorenz/compact_pager/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('923600fff61817f241747e50dcdf5945174f2174fc4dd527fcefceeb51af7e40')
+
+package() {
+  cd "compact_pager-${pkgver}"
+  local t="${pkgdir}/usr/share/plasma/plasmoids/${_plugin}"
+  install -dm0755 "${t}"
+  cp -r --no-preserve=ownership package/. "${t}/"
+  find "${t}" -type d -exec chmod 0755 {} + && find "${t}" -type f -exec chmod 0644 {} +
+  install -Dm0644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm0644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+}

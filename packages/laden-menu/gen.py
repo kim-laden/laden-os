@@ -169,7 +169,7 @@ T = os.path.join(OUT, "layout-template", "org.laden.desktop.defaultPanel")
 os.makedirs(os.path.join(T, "contents"))
 json.dump({"KPackageStructure": "Plasma/LayoutTemplate",
            "KPlugin": {"Id": "org.laden.desktop.defaultPanel", "Name": "Laden Panel",
-                       "Description": "Laden menu, Laden Dashboard, task manager and system tray",
+                       "Description": "Laden menu, Laden Dashboard, task manager, system tray, clock and X/Y/Z desktop switcher",
                        "Authors": [{"Name": "Laden AS", "Email": "admin@laden.no"}], "License": "MIT",
                        "Website": "https://laden.no", "EnabledByDefault": True},
            "X-Plasma-ContainmentCategories": ["panel"], "X-Plasma-Shell": "plasmashell"},
@@ -180,18 +180,33 @@ var panel = new Panel;
 panel.location = "top";
 panel.height = 34;
 panel.floating = false;
+panel.opacity = "opaque";
 const maximumAspectRatio = 21/9;
 if (panel.formFactor === "horizontal") {
     const geo = screenGeometry(panel.screen);
     const maximumWidth = Math.ceil(geo.height * maximumAspectRatio);
     if (geo.width > maximumWidth) { panel.alignment = "center"; panel.minimumLength = maximumWidth; panel.maximumLength = maximumWidth; }
 }
+// Widgets and order as on ladenx: Laden menu, Laden Dashboard (overview), task manager with
+// Dolphin, Discover and the web browser (Chromium), system tray, clock, and the
+// Compact Pager (X/Y/Z desktops) top right. The stock pager and Show Desktop are not used.
 ladenSetupKickoff(panel.addWidget("org.kde.plasma.kickoff"));
 ladenSetupDashboard(panel.addWidget("org.kde.plasma.kickerdash"));
-panel.addWidget("org.kde.plasma.pager");
-panel.addWidget("org.kde.plasma.icontasks");
+var tasks = panel.addWidget("org.kde.plasma.icontasks");
+tasks.currentConfigGroup = ["General"];
+tasks.writeConfig("launchers", ["preferred://filemanager", "applications:org.kde.discover.desktop",
+                                "preferred://browser"]);
 panel.addWidget("org.kde.plasma.marginsseparator");
-panel.addWidget("org.kde.plasma.systemtray");
+var tray = panel.addWidget("org.kde.plasma.systemtray");
+tray.currentConfigGroup = ["General"];
+tray.writeConfig("shownItems", ["org.kde.plasma.networkmanagement", "org.kde.plasma.volume",
+                                "org.kde.plasma.notifications", "Laden Update"]);
+tray.writeConfig("hiddenItems", ["org.kde.kdeconnect", "org.kde.plasma.bluetooth", "org.kde.plasma.cameraindicator",
+    "org.kde.plasma.clipboard", "org.kde.plasma.devicenotifier", "org.kde.plasma.manage-inputmethod",
+    "org.kde.plasma.mediacontroller", "org.kde.plasma.keyboardindicator", "org.kde.plasma.weather",
+    "org.kde.kscreen", "org.kde.plasma.battery", "org.kde.plasma.brightness", "org.kde.plasma.keyboardlayout",
+    "org.kde.plasma.vault", "org.kde.plasma.kclock_1x2", "org.kde.plasma.printmanager",
+    "org.kde.merkuro.contact.applet", "org.kde.plasma.dwellclicker"]);
 var clock = panel.addWidget("org.kde.plasma.digitalclock");
 clock.currentConfigGroup = ["Appearance"];
 clock.writeConfig("autoFontAndSize", false);
@@ -205,7 +220,17 @@ clock.writeConfig("customDateFormat", "dddd d | w");
 clock.writeConfig("use24hFormat", 2);
 clock.writeConfig("showLocalTimezone", true);
 clock.writeConfig("displayTimezoneFormat", "FullText");
-panel.addWidget("org.kde.plasma.showdesktop");
+// X/Y/Z desktop switcher (plasma6-applets-compact-pager), current desktop in Laden green
+var pager = panel.addWidget("com.github.tilorenz.compact_pager");
+pager.currentConfigGroup = ["General"];
+pager.writeConfig("forceLayout", 1);
+pager.writeConfig("showDesktopNames", true);
+pager.currentConfigGroup = ["Appearance"];
+pager.writeConfig("activeBgColor", "#3fbf8f");
+pager.writeConfig("activeBgColorChecked", true);
+pager.writeConfig("borderRadius", 12);
+pager.writeConfig("fontSize", 22);
+pager.writeConfig("fontSizeChecked", true);
 """)
 open(os.path.join(OUT, "share", "org.kde.plasma.desktop-layout.js"), "w").write("""// Laden OS default desktop layout (new users): Laden panel + Laden OS wallpaper.
 loadTemplate("org.laden.desktop.defaultPanel")

@@ -17,6 +17,11 @@ CachyOS
   Laden forks are based on. Respect CachyOS repository usage policy: do not
   point end-user pacman at CachyOS mirrors for a public distro release.
 
+Compact Pager (Tino Lorenz, Diego Miguel)
+  https://github.com/tilorenz/compact_pager
+  X/Y/Z desktop switcher in the top panel; shipped unmodified as
+  plasma6-applets-compact-pager, GPL-3.0-or-later.
+
 archiso (Arch Linux)
   GPL-3.0-or-later. Profile shape under profile/ follows releng templates.
 
