@@ -9,7 +9,7 @@ if pgrep -x cs2 >/dev/null || pgrep -f 'Counter-Strike' >/dev/null; then
   echo "CS2 is running — refusing to build (pause until the game exits)." >&2; exit 3
 fi
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-RELEASE=${RELEASE:-1.0.4}
+RELEASE=${RELEASE:-1.0.5}
 VERSION=${RELEASE}-redteam
 NAME=laden-os-${VERSION}-x86_64.iso
 FINAL=$ROOT/build/out
@@ -18,7 +18,9 @@ REL=$ROOT/build/release-${VERSION}-$STAMP
 WORK=$REL/work OUT=$REL/out PROF=$REL/profile CACHE=$REL/pkgcache LOG=$REL/build.log
 MIN_FREE_GB=40
 TOOLS=$ROOT/build/host-tools/usr/bin
-REPO=/srv/laden-repo/x86_64
+# LADEN_REPO_DIR: build from a staging copy of the signed repo instead of /srv/laden-repo
+# (e.g. while /srv is being published); must be readable by pacman (not under /home).
+REPO=${LADEN_REPO_DIR:-/srv/laden-repo/x86_64}
 
 free_gb() { df -P --block-size=1G "$ROOT" | awk 'NR==2{print $4}'; }
 [[ -e $FINAL/$NAME ]] && { echo "refusing to overwrite $FINAL/$NAME" >&2; exit 2; }
@@ -29,6 +31,10 @@ mkdir -p "$WORK" "$OUT" "$CACHE"
 echo "release dir: $REL" | tee "$LOG"
 
 cp -a "$ROOT/profile/laden-os-1.0-redteam" "$PROF"
+if [[ $REPO != /srv/laden-repo/x86_64 ]]; then
+  sed -i "s|^Server = file:///srv/laden-repo/\$arch|Server = file://${REPO%/x86_64}/\$arch|" "$PROF/pacman.conf"
+  echo "laden repo: $REPO (staging)" | tee -a "$LOG"
+fi
 air=$PROF/airootfs
 
 # 1. Snapshot of the signed [laden] repo (only the versions in the db) so the

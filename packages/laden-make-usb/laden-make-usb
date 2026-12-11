@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# laden-make-usb: write a Laden OS ISO to a USB stick and turn the rest of the stick
+# into encrypted (LUKS2) persistent storage for the "Laden OS (persistent)" boot entry.
+#
+#   sudo laden-make-usb ISO /dev/sdX            new stick (erases the whole stick)
+#   sudo laden-make-usb --update ISO /dev/sdX   new release: rewrite only the ISO part,
+#                                               keep the persistent storage partition
+# Options:
+#   --iso-space SIZE   space reserved for the ISO part, in GiB (default: automatic, below).
+#                      The persistent partition starts right after it, so later (bigger)
+#                      ISOs still fit and --update never touches the stored files.
+#
+# Stick sizes (8 GB to 512 GB and more); the persistent partition always fills the stick:
+#   automatic ISO area = ISO size + 25% headroom for later --update, at most 10 GiB, when
+#                        at least 4 GiB is left for storage after it;
+#   small sticks       = ISO size + 64 MiB only (an "8 GB" stick is ~7.5 GB: ~5 GB ISO,
+#                        ~2 GB storage); a note says that a bigger future ISO will not
+#                        fit with --update (then make the stick again);
+#   too small          = refused when less than 1 GiB would be left for storage.
+#   --image            TARGET is a disk image file (for tests); attached with losetup.
+#   -h, --help
+#
+# Layout on the stick (MBR, the ISO's own hybrid table plus one partition):
+#   1  ISO 9660 (the live system, BIOS boot)      from the ISO
+#   2  EFI system partition (UEFI boot)           from the ISO, inside the ISO image
+#   3  LUKS2 "LADEN_PERSIST" -> ext4 "LADEN_COW"   starts after the ISO area, to the end
+#
+# The password is read from the terminal and passed to cryptsetup on a pipe; it is never
+# written to disk, logged or put on a command line. Without a terminal (automated tests)
+# the confirmation and the password (twice) are read from stdin, one per line.
+set -euo pipefail
+PROG=laden-make-usb
+PERSIST_LABEL=LADEN_PERSIST
+COW_LABEL=LADEN_COW
+ISO_SPACE_GIB=        # empty = automatic
+MIN_PERSIST_MIB=1024  # refuse sticks with less storage than this
+ROOMY_PERSIST_GIB=4   # keep update headroom only if this much storage remains
+UPDATE=0 IMAGE=0
+die() { echo "$PROG: $*" >&2; exit 1; }
+usage() { sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+args=()
+while (( $# )); do
+  case $1 in
+    --update) UPDATE=1 ;;
+    --image) IMAGE=1 ;;
+    --iso-space) shift; [[ ${1:-} =~ ^[0-9]+$ ]] || die "--iso-space needs a whole number of GiB"; ISO_SPACE_GIB=$1 ;;
+    --iso-space=*) v=${1#*=}; [[ $v =~ ^[0-9]+$ ]] || die "--iso-space needs a whole number of GiB"; ISO_SPACE_GIB=$v ;;
+    -h|--help) usage 0 ;;
+    -*) die "unknown option $1 (see --help)" ;;
+    *) args+=("$1") ;;
+  esac
+  shift
+done
+(( ${#args[@]} == 2 )) || usage 2
+ISO=$(readlink -f -- "${args[0]}"); TARGET=${args[1]}
+[[ $EUID -eq 0 ]] || die "needs root: run it with sudo"
+for c in lsblk sfdisk blockdev cryptsetup mkfs.ext4 blkid dd wipefs partprobe udevadm losetup findmnt; do
+  command -v "$c" >/dev/null || die "missing command: $c"
+done
+[[ -f $ISO ]] || die "ISO not found: ${args[0]}"
+iso_bytes=$(stat -c %s "$ISO")
+iso_sig=$(dd if="$ISO" bs=1 skip=32769 count=5 status=none 2>/dev/null || true)
+[[ $iso_sig == CD001 ]] || die "$ISO is not an ISO 9660 image"
+
+TTY=0; [[ -t 0 ]] && TTY=1
+ask_line() { local __v; if (( TTY )); then read -r -p "$1" __v; else echo "$1" >&2; read -r __v || true; fi; printf '%s' "$__v"; }
+ask_secret() { local __v; if (( TTY )); then read -r -s -p "$1" __v; echo >&2; else echo "$1" >&2; read -r __v || true; fi; printf '%s' "$__v"; }
+
+LOOP=""; MAP=""
+cleanup() {
+  [[ -n $MAP && -e /dev/mapper/$MAP ]] && { umount "/dev/mapper/$MAP" 2>/dev/null || true; cryptsetup close "$MAP" 2>/dev/null || true; }
+  [[ -n $LOOP ]] && losetup -d "$LOOP" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+# ---- the target ----------------------------------------------------------------------
+if (( IMAGE )); then
+  [[ -f $TARGET ]] || die "--image: $TARGET is not a regular file"
+  LOOP=$(losetup --find --show --partscan -- "$TARGET")
+  DEV=$LOOP
+  model="disk image $(readlink -f -- "$TARGET")"
+else
+  [[ -b $TARGET ]] || die "$TARGET is not a block device"
+  DEV=$(readlink -f -- "$TARGET")
+  [[ $(lsblk -dno TYPE "$DEV") == disk ]] || die "$DEV is a partition or not a whole disk; give the whole stick (e.g. /dev/sdb)"
+  rm_flag=$(lsblk -dno RM "$DEV" | tr -d ' '); tran=$(lsblk -dno TRAN "$DEV" | tr -d ' ')
+  hotplug=$(lsblk -dno HOTPLUG "$DEV" 2>/dev/null | tr -d ' ' || echo 0)
+  if [[ $rm_flag != 1 && $tran != usb && $hotplug != 1 ]]; then
+    die "refusing $DEV: not a removable/USB device (RM=$rm_flag TRAN=${tran:-none})"
+  fi
+  # never a disk that holds the running system
+  for m in / /boot /boot/efi /efi /home /usr /var; do
+    src=$(findmnt -nvo SOURCE "$m" 2>/dev/null || true)
+    [[ -z $src ]] && continue
+    for s in $(lsblk -nso NAME,TYPE "$src" 2>/dev/null | awk '$2=="disk"{print $1}'); do
+      [[ /dev/$s == "$DEV" ]] && die "refusing $DEV: it holds $m of the running system"
+    done
+  done
+  if lsblk -nro NAME,MOUNTPOINTS "$DEV" | awk 'NF>1' | grep -q .; then
+    lsblk -o NAME,SIZE,MOUNTPOINTS "$DEV" >&2
+    die "$DEV has mounted partitions; unmount them first (e.g. eject the stick in Dolphin, keep it plugged in)"
+  fi
+  if swapon --show=NAME --noheadings 2>/dev/null | grep -q "^$DEV"; then die "refusing $DEV: swap in use"; fi
+  model="$(lsblk -dno VENDOR "$DEV" | xargs) $(lsblk -dno MODEL "$DEV" | xargs)"
+fi
+dev_bytes=$(blockdev --getsize64 "$DEV")
+NAME=$(basename "$DEV"); (( IMAGE )) && NAME=$(basename "$TARGET")
+gib=$((1024*1024*1024))
+part3() { if [[ $DEV =~ [0-9]$ ]]; then echo "${DEV}p3"; else echo "${DEV}3"; fi; }
+
+echo "Device : $DEV"
+echo "Model  : ${model:-unknown}"
+echo "Size   : $(numfmt --to=iec --suffix=B "$dev_bytes") ($dev_bytes bytes)"
+echo "ISO    : $ISO ($(numfmt --to=iec --suffix=B "$iso_bytes"))"
+lsblk -o NAME,SIZE,FSTYPE,LABEL "$DEV" 2>/dev/null | sed 's/^/         /'
+
+if (( UPDATE )); then
+  # ---- --update: keep partition 3 ----------------------------------------------------
+  line=$(sfdisk -d "$DEV" 2>/dev/null | grep -E "^$(part3) :" || true)
+  [[ -n $line ]] || die "no partition 3 on $DEV: not a Laden OS persistent stick (make a new one without --update)"
+  p3_start=$(sed -E 's/.*start= *([0-9]+).*/\1/' <<<"$line")
+  p3_size=$(sed -E 's/.*size= *([0-9]+).*/\1/' <<<"$line")
+  [[ $(blkid -o value -s TYPE "$(part3)" 2>/dev/null) == crypto_LUKS && $(blkid -o value -s LABEL "$(part3)" 2>/dev/null) == "$PERSIST_LABEL" ]] \
+    || die "partition 3 on $DEV is not the LUKS2 '$PERSIST_LABEL' partition; nothing changed"
+  room=$((p3_start * 512))
+  (( iso_bytes <= room )) || die "the new ISO ($iso_bytes bytes) does not fit before the persistent partition ($room bytes); nothing changed"
+  echo
+  echo "UPDATE: rewrites only the first $(numfmt --to=iec --suffix=B "$iso_bytes") (the ISO part)."
+  echo "The persistent partition (sector $p3_start, $(numfmt --to=iec --suffix=B $((p3_size*512)))) is kept."
+  word="UPDATE $NAME"
+  ans=$(ask_line "Type '$word' to continue: ")
+  [[ $ans == "$word" ]] || die "not confirmed; nothing changed"
+  echo ":: writing the ISO"
+  dd if="$ISO" of="$DEV" bs=4M conv=fsync oflag=direct status=progress
+  sync
+  echo ":: restoring partition 3 (start $p3_start, size $p3_size)"
+  echo "start=$p3_start, size=$p3_size, type=83" | sfdisk --wipe never --wipe-partitions never --no-reread --no-tell-kernel --append "$DEV" >/dev/null
+  blockdev --rereadpt "$DEV" 2>/dev/null || partprobe "$DEV" 2>/dev/null || true
+  udevadm settle
+  [[ $(blkid -o value -s LABEL "$(part3)" 2>/dev/null) == "$PERSIST_LABEL" ]] || die "partition 3 is back in the table but its LUKS header was not found; do not write to the stick, ask for help"
+  echo "Done. The stick boots the new ISO and keeps its persistent storage."
+  exit 0
+fi
+
+# ---- new stick ---------------------------------------------------------------------------
+mib=$((1024*1024))
+align() { echo $(( ($1 + mib - 1) / mib * mib )); }   # round up to 1 MiB
+minimal=$(align $((iso_bytes + 64*mib)))
+small_note=""
+if [[ -n $ISO_SPACE_GIB ]]; then
+  space=$((ISO_SPACE_GIB * gib))
+  (( iso_bytes + 64*mib <= space )) || die "the ISO does not fit in --iso-space ${ISO_SPACE_GIB} GiB"
+else
+  roomy=$(align $((iso_bytes * 125 / 100)))
+  (( roomy > 10*gib )) && roomy=$((10*gib))
+  (( roomy < minimal )) && roomy=$minimal
+  if (( dev_bytes - roomy >= ROOMY_PERSIST_GIB * gib )); then
+    space=$roomy
+  else
+    space=$minimal
+    small_note="Note: small stick. The ISO area has no spare room, so a bigger future ISO will not fit with --update; then make the stick again (the stored files are erased)."
+  fi
+fi
+(( dev_bytes - space >= MIN_PERSIST_MIB * mib )) || die "the stick is too small: $(numfmt --to=iec --suffix=B "$dev_bytes"); this ISO needs at least $(numfmt --to=iec --suffix=B $((minimal + MIN_PERSIST_MIB*mib))) (the ISO plus 1 GiB of storage)"
+echo
+echo "ALL DATA ON $DEV WILL BE ERASED."
+echo "Part 1-2: Laden OS ($(numfmt --to=iec --suffix=B "$iso_bytes"), $(numfmt --to=iec --suffix=B "$space") reserved)."
+[[ -n $small_note ]] && echo "$small_note"
+echo "Part 3  : encrypted persistent storage, $(numfmt --to=iec --suffix=B $((dev_bytes - space)))."
+word="ERASE $NAME"
+ans=$(ask_line "Type '$word' to continue: ")
+[[ $ans == "$word" ]] || die "not confirmed; nothing changed"
+
+pw1=$(ask_secret "Password for the persistent storage: ")
+pw2=$(ask_secret "Type the password again: ")
+[[ -n $pw1 ]] || die "empty password; nothing changed"
+[[ $pw1 == "$pw2" ]] || { unset pw1 pw2; die "the passwords do not match; nothing changed"; }
+unset pw2
+(( ${#pw1} >= 8 )) || echo "Note: the password is shorter than 8 characters." >&2
+if [[ $pw1 =~ [^a-zA-Z0-9\ ] ]]; then
+  echo "Note: the boot prompt uses the US keyboard layout; characters like æ ø å or symbols may sit on other keys there." >&2
+fi
+
+echo ":: clearing old signatures"
+wipefs -a -q "$DEV" 2>/dev/null || true
+echo ":: writing the ISO"
+dd if="$ISO" of="$DEV" bs=4M conv=fsync oflag=direct status=progress
+sync
+start=$((space / 512))
+echo ":: creating partition 3 at sector $start"
+echo "start=$start, type=83" | sfdisk --wipe never --wipe-partitions never --no-reread --no-tell-kernel --append "$DEV" >/dev/null
+blockdev --rereadpt "$DEV" 2>/dev/null || partprobe "$DEV" 2>/dev/null || true
+udevadm settle
+P3=$(part3)
+for _ in $(seq 20); do [[ -b $P3 ]] && break; sleep 0.5; done
+[[ -b $P3 ]] || die "partition 3 ($P3) did not appear"
+# remove any old filesystem/LUKS signature at that spot (from an earlier stick layout)
+dd if=/dev/zero of="$P3" bs=1M count=16 conv=fsync status=none
+echo ":: encrypting partition 3 (LUKS2, label $PERSIST_LABEL)"
+printf '%s' "$pw1" | cryptsetup luksFormat --batch-mode --type luks2 --label "$PERSIST_LABEL" \
+    --pbkdf argon2id --pbkdf-memory 524288 --key-file=- "$P3"
+MAP="laden-make-usb-$$"
+printf '%s' "$pw1" | cryptsetup open --type luks2 --key-file=- "$P3" "$MAP"
+unset pw1
+echo ":: formatting ext4 (label $COW_LABEL)"
+mkfs.ext4 -q -L "$COW_LABEL" -m 0 "/dev/mapper/$MAP"
+cryptsetup close "$MAP"; MAP=""
+sync
+echo
+echo "Done. Boot the stick and choose 'Laden OS (persistent)'; type the password when asked."
+echo "Update to a new release later with: sudo $PROG --update NEW.iso $TARGET"

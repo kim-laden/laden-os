@@ -1,8 +1,14 @@
-# Laden OS 1.0.4 (Red Team, the one edition). One package per line.
+# Laden OS 1.0.5 (Red Team, the one edition). One package per line.
 # --- base, kernel, firmware
 base
 linux-laden
 linux-laden-headers
+# generic x86-64 kernel (any 64-bit CPU, no AVX2): default on CPUs without x86-64-v3
+linux-laden-generic
+linux-laden-generic-headers
+# fallback kernel: stock Arch LTS
+linux-lts
+linux-lts-headers
 linux-firmware
 sof-firmware
 intel-ucode
@@ -11,16 +17,12 @@ mkinitcpio
 mkinitcpio-archiso
 syslinux
 limine
-limine-entry-tool
 efibootmgr
 dkms
 # --- keyrings and repositories
 archlinux-keyring
-cachyos-keyring
 laden-keyring
 blackarch-keyring
-cachyos-mirrorlist
-cachyos-v3-mirrorlist
 laden-mirrorlist
 blackarch-mirrorlist
 pacman-contrib
@@ -32,9 +34,11 @@ laden-terminal
 the-cockpit
 laden-theme-exposeair
 laden-gaming-tweaks
-chwd
-cachyos-settings
 power-profiles-daemon
+laden-settings
+ananicy-cpp
+laden-ananicy-rules
+limine-mkinitcpio-hook
 # --- installer (plasma-login-manager: display manager on installed systems, as on ladenx)
 laden-calamares
 laden-calamares-config
@@ -66,6 +70,7 @@ ntfs-3g
 xfsprogs
 f2fs-tools
 cryptsetup
+laden-make-usb
 lvm2
 gptfdisk
 parted

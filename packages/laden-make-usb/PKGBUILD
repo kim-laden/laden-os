@@ -1,0 +1,16 @@
+# Maintainer: Laden OS Repo <admin@laden.no>
+pkgname=laden-make-usb
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Laden OS: write the ISO to a USB stick with encrypted (LUKS2) persistent storage; --update keeps the storage'
+arch=('any')
+url='https://laden.no'
+license=('MIT')
+depends=('bash' 'util-linux' 'coreutils' 'cryptsetup' 'e2fsprogs' 'parted' 'systemd')
+source=('laden-make-usb' 'README.md')
+sha256sums=('SKIP' 'SKIP')
+
+package() {
+  install -Dm0755 laden-make-usb "$pkgdir/usr/bin/laden-make-usb"
+  install -Dm0644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

@@ -1,7 +1,7 @@
 NAME="Laden OS"
-PRETTY_NAME="Laden OS 1.0.4"
-VERSION="1.0.4"
-VERSION_ID="1.0.4"
+PRETTY_NAME="Laden OS 1.0.5"
+VERSION="1.0.5"
+VERSION_ID="1.0.5"
 ID=ladenos
 ID_LIKE=arch
 BUILD_ID=rolling

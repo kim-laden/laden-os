@@ -9,7 +9,7 @@ u=${1:-live}; mode=${2:-live}
 ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; }
 t() { local n=$1; shift; if "$@" >/dev/null 2>&1; then ok "$n"; else bad "$n"; fi; }
 . /etc/os-release; echo "os-release: $PRETTY_NAME ($mode)"
-t "os-release 1.0.4" grep -q 'VERSION_ID="1.0.4"' /etc/os-release
+t "os-release 1.0.5" grep -q 'VERSION_ID="1.0.5"' /etc/os-release
 t "pacman.conf has [blackarch]" grep -q '^\[blackarch\]' /etc/pacman.conf
 t "blackarch keyring populated" bash -c "pacman-key --list-keys 2>/dev/null | grep -qi blackarch"
 t "laden-update 4.4.7-5 (fail-safe)" bash -c "pacman -Q laden-update | grep -q ' 4.4.7-5$' && test -x /usr/lib/laden-update/laden-safe-pacman"
@@ -19,13 +19,14 @@ t "laden-pentest -3" bash -c "pacman -Q laden-pentest | grep -q ' 2026.11.09-3$'
 if [[ $mode == installed ]]; then   # target-finish removes the installer from the installed system
   t "installer removed from installed system" bash -c "! pacman -Q laden-calamares-config"
 else
-  t "laden-calamares-config -11" bash -c "pacman -Q laden-calamares-config | grep -q ' 1.0.0-11$'"
+  t "laden_persist initcpio hook in the live image" test -f /etc/initcpio/hooks/laden_persist
+  t "laden-calamares-config -12" bash -c "pacman -Q laden-calamares-config | grep -q ' 1.0.0-12$'"
   t "chcon shim for Calamares" test -x /usr/lib/laden-installer/shim/chcon
   t "live autologin via plasmalogin" grep -q 'User=live' /etc/plasmalogin.conf.d/00-laden-live.conf
   t "live display-manager -> plasmalogin" bash -c "readlink /etc/systemd/system/display-manager.service | grep -q plasmalogin.service"
 fi
 t "laden-tunnels -2 (no pacman -Sy)" bash -c "pacman -Q laden-tunnels | grep -q ' 1.0.0-2$' && ! grep -q 'pacman -Sy ' /usr/bin/laden-setup-rustdesk"
-t "laden-branding -12" bash -c "pacman -Q laden-branding | grep -q ' 2026.11.09-12$'"
+t "laden-branding -13" bash -c "pacman -Q laden-branding | grep -q ' 2026.11.09-13$'"
 t "laden-desktop -6 (chromium, discover, compact pager)" bash -c "pacman -Q laden-desktop | grep -q ' 2026.11.09-6$'"
 t "laden-keyring -2" bash -c "pacman -Q laden-keyring | grep -q ' 2026.11.09-2$'"
 t "linux-laden 7.3.8" bash -c "pacman -Q linux-laden | grep -q ' 1:7.3.8-1$'"
@@ -45,6 +46,8 @@ t "kwinrc 3 desktops X/Y/Z" bash -c "grep -q '^Number=3' /etc/xdg/kwinrc && grep
 L=/usr/share/plasma/layout-templates/org.laden.desktop.defaultPanel/contents/layout.js
 t "panel layout: compact pager, no stock pager/showdesktop/systemsettings" bash -c "grep -q compact_pager $L && ! grep -q 'org.kde.plasma.pager\"' $L && ! grep -q showdesktop $L && ! grep -q systemsettings $L"
 t "menu favourites: chromium, no firefox" bash -c "grep -q chromium.desktop /usr/share/laden/menu/launchers.js && ! grep -q firefox.desktop /usr/share/laden/menu/launchers.js"
+# 1.0.5: persistent USB stick
+t "laden-make-usb installed" bash -c "pacman -Q laden-make-usb && test -x /usr/bin/laden-make-usb"
 for x in sherlock theharvester spiderfoot maigret recon-ng amass holehe; do
   t "OSINT $x on PATH" command -v $x
 done
