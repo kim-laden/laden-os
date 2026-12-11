@@ -1,7 +1,7 @@
 # Maintainer: Laden OS Repo <admin@laden.no>
 pkgname=laden-make-usb
 pkgver=1.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Laden OS: write the ISO to a USB stick with encrypted (LUKS2) persistent storage; --update keeps the storage'
 arch=('any')
 url='https://laden.no'

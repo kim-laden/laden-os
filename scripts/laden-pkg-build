@@ -1,33 +1,52 @@
 #!/usr/bin/env bash
-# laden-pkg-build PKG [PKG...]: build packages/<PKG> in a clean Arch chroot (devtools,
-# Arch core/extra/multilib only, generic x86-64 flags), sign with the Laden key on this
-# machine, and write a source tarball (GPL source offer). Output: build/pkgs-staging/.
-# Needs devtools (makechrootpkg/mkarchroot) on the build host, or LADEN_DEVTOOLS=<dir>
-# pointing at an extracted devtools package (as build/host-tools does for archiso).
-# Never publishes. Kernel builds take about an hour each.
+# laden-pkg-build PKG [PKG...]: build packages/<PKG> in a clean, Arch-only nspawn root
+# (made by scripts/laden-mkchroot: core/extra/multilib, Arch's stock makepkg.conf with
+# generic x86-64 flags, no devtools install on the host), sign the result with the Laden
+# key on this machine, and write the source tarball (GPL source offer).
+# Each package gets a fresh reflink copy of the root, removed afterwards.
+# Laden-only build/run deps are installed from the staging dir first (LADEN_LOCALDEPS).
+# Output: build/pkgs-staging/ (+ src/). Never publishes. Needs sudo for nspawn.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 KEY=${LADEN_GPGKEY:-BE87AF39CC3C4610DEA910EC106B6FC0D1FF397F}
 OUT=${LADEN_STAGING:-$ROOT/build/pkgs-staging}; SRC=$OUT/src
-CHROOT=${LADEN_CHROOT:-/var/tmp/laden-chroot}
-[[ -n ${LADEN_DEVTOOLS:-} ]] && export PATH="$LADEN_DEVTOOLS/usr/bin:$PATH"
-for t in makechrootpkg mkarchroot; do command -v $t >/dev/null || { echo "laden-pkg-build: $t missing (install devtools or set LADEN_DEVTOOLS)" >&2; exit 2; }; done
-gpg --list-secret-keys "$KEY" >/dev/null || { echo "signing key not available" >&2; exit 2; }
+CHB=${LADEN_CHROOT:-/var/tmp/laden-chroot}; BASE=$CHB/root
 (( $# )) || { echo "usage: laden-pkg-build PKG..." >&2; exit 2; }
+[[ -d $BASE/usr ]] || "$ROOT/scripts/laden-mkchroot" "$CHB"
+gpg --list-secret-keys "$KEY" >/dev/null || { echo "signing key not available" >&2; exit 2; }
 mkdir -p "$OUT" "$SRC"
-[[ -d $CHROOT/root ]] || { mkdir -p "$CHROOT"; mkarchroot "$CHROOT/root" base-devel; }
-arch-nspawn "$CHROOT/root" pacman -Syu --noconfirm
-# local Laden-only build deps (e.g. laden-calamares needs ckbcomp) come from the staging repo
-deps=(); for f in "$OUT"/*.pkg.tar.zst; do [[ -e $f ]] && deps+=(-I "$f"); done
+declare -A LOCALDEPS=([laden-calamares]="ckbcomp mkinitcpio-openswap" [laden-kernel-manager]="laden-scheduler")
 for p in "$@"; do
   d=$ROOT/packages/$p; [[ -f $d/PKGBUILD ]] || { echo "no packages/$p" >&2; exit 2; }
   [[ -x $d/make-generic.sh ]] && "$d/make-generic.sh"
-  ( cd "$d"
-    export PACKAGER="Laden OS Repo <admin@laden.no>" PKGDEST="$OUT" SRCPKGDEST="$SRC" GPGKEY="$KEY"
-    makechrootpkg -c -r "$CHROOT" "${deps[@]}" -- --noconfirm
-    makepkg --allsource -f --noconfirm )
-  for f in "$OUT"/"$p"-*.pkg.tar.zst "$SRC"/"$p"-*.src.tar.gz; do
-    [[ -e $f && ! -e $f.sig ]] && gpg --batch --yes --local-user "$KEY" --detach-sign "$f"
+  W=$CHB/work-$p
+  sudo rm -rf --one-file-system "$W"
+  sudo cp -a --reflink=auto "$BASE" "$W"
+  # some recipes read repo files via $startdir/../.. (rebrand/assets, NOTICE)
+  sudo mkdir -p "$W/build/repo/packages/$p" "$W/build/out" "$W/build/src" "$W/build/local"
+  sudo cp -a "$d/." "$W/build/repo/packages/$p/"
+  sudo cp -a "$ROOT/rebrand" "$ROOT/NOTICE" "$ROOT/LICENSE" "$W/build/repo/"
+  if grep -q "_root}/branding" "$d/PKGBUILD"; then sudo cp -a --reflink=auto "$ROOT/branding" "$W/build/repo/"; fi
+  for dep in ${LOCALDEPS[$p]:-}; do
+    f=$(ls -t "$OUT"/"$dep"-[0-9]*.pkg.tar.zst 2>/dev/null | head -1)
+    [[ -n $f ]] || { echo "$p needs $dep built first" >&2; exit 2; }
+    sudo cp "$f" "$W/build/local/"
   done
+  sudo chown -R 1000:1000 "$W/build"
+  # arch=any recipes (metas, configs, artwork) compile nothing: skip installing their run deps
+  dflag=-s; if grep -Eq "^arch=\(['\"]?any" "$d/PKGBUILD"; then dflag=-d; fi
+  if compgen -G "$W/build/local/*.pkg.tar.zst" >/dev/null; then
+    sudo systemd-nspawn -q -D "$W" --pipe bash -c 'pacman -U --noconfirm /build/local/*.pkg.tar.zst'
+  fi
+  sudo systemd-nspawn -q -D "$W" --pipe --user=builder --chdir=/build/repo/packages/$p \
+    env PACKAGER="Laden OS Repo <admin@laden.no>" PKGDEST=/build/out SRCPKGDEST=/build/src \
+        SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(date +%s)}" \
+    bash -c 'makepkg '$dflag' -f --noconfirm --skippgpcheck && makepkg --allsource -f --noconfirm --skippgpcheck'
+  cp -f "$W"/build/out/*.pkg.tar.zst "$OUT/"; cp -f "$W"/build/src/*.src.tar.gz "$SRC/"
+  sudo rm -rf --one-file-system "$W"
+  for f in "$OUT"/"$p"-*.pkg.tar.zst "$SRC"/"$p"-*.src.tar.gz; do
+    [[ -e $f ]] && gpg --batch --yes --local-user "$KEY" --detach-sign "$f"
+  done
+  echo "== $p built and signed"
 done
 echo "built into $OUT (sources in $SRC). Next: scripts/laden-repo-stage"

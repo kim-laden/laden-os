@@ -19,7 +19,7 @@ if [[ $MODE == live ]]; then
   media=(-drive file="$ISO",media=cdrom,readonly=on,if=none,id=cd0 -device ide-cd,drive=cd0,bootindex=0)
 fi
 rm -f "$DIR"/{qmp,serial,mon}.sock
-exec nice -n 19 ionice -c3 qemu-system-x86_64 -machine q35,accel=kvm,vmport=off -cpu host -m 6144 -smp 4 \
+exec nice -n 19 ionice -c3 qemu-system-x86_64 -machine q35,accel=kvm,vmport=off -cpu "${LADEN_VM_CPU:-host}" -m 6144 -smp 4 \
   "${media[@]}" -drive file="$DIR/disk.qcow2",if=none,id=d0,format=qcow2 -device virtio-blk-pci,drive=d0,bootindex=1 \
   -nic user,model=virtio-net-pci -vga virtio -display none -device qemu-xhci -device usb-tablet \
   -chardev socket,id=s0,path="$DIR/serial.sock",server=on,wait=off,logfile="$DIR/serial-$MODE.log",logappend=on -serial chardev:s0 \

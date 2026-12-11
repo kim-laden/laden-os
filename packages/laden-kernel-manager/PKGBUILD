@@ -15,10 +15,8 @@ provides=("cachyos-kernel-manager=${pkgver}")
 conflicts=('cachyos-kernel-manager')
 replaces=('cachyos-kernel-manager')
 source=("kernel-manager::git+${url}.git#commit=${_commit}"
-        fix-installed-db.patch
         laden-branding.patch)
 sha256sums=('SKIP'
-            '455c136513110b88e8234b8e4b25fd739804122ba6a492cde369b1f76c90960c'
             '529898caecf01c496f5ba705b8fe7de2eb654eae98c8031c829a86093065c5f5')
 
 _llvm_env() {
@@ -28,8 +26,13 @@ _llvm_env() {
 
 prepare() {
   cd kernel-manager
-  patch -Np1 -i ../fix-installed-db.patch
+  # Laden: no forced HAVE_ALPM_INSTALLED_DB (that symbol only exists in CachyOS's pacman);
+  # upstream's CMake check turns it off on Arch's pacman.
   git apply --whitespace=nowarn ../laden-branding.patch
+  # Laden: no chwd (hardware detection) at run time. Laden kernels use the NVIDIA
+  # DKMS driver, so the prebuilt-module detection is simply off.
+  sed -i "s|utils::exec(\"chwd --list-installed -d 2>/dev/null \| grep Name \| awk '{print \$4}'\")|std::string{}|" src/kernel.cpp
+  if grep -q 'chwd --list' src/kernel.cpp; then echo 'chwd call still present' >&2; return 1; fi
 }
 
 build() {

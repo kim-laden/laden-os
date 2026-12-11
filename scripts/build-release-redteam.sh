@@ -46,10 +46,12 @@ bsdtar -xOf "$REPO/laden.db.tar.zst" '*/desc' | awk '/^%FILENAME%/{getline; prin
 done
 echo "repo snapshot: $(ls "$air/srv/laden-repo/x86_64" | wc -l) files" | tee -a "$LOG"
 
-# 2. limine-mkinitcpio-hook package (signed by CachyOS) for offline installs.
+# 2. limine-mkinitcpio-hook package (Laden build, signed with the Laden key) for
+#    offline installs, taken from the same [laden] repo snapshot.
 mkdir -p "$air/usr/share/laden-installer/pkgs"
-url=$(pacman -Sp limine-mkinitcpio-hook | grep -m1 '/limine-mkinitcpio-hook-')
-( cd "$air/usr/share/laden-installer/pkgs" && curl -fsSLO "$url" && curl -fsSLO "$url.sig" )
+hook=$(bsdtar -xOf "$REPO/laden.db.tar.zst" '*/desc' | awk '/^%FILENAME%/{getline; print}' | grep -m1 '^limine-mkinitcpio-hook-') \
+  || { echo "limine-mkinitcpio-hook missing from $REPO" >&2; exit 2; }
+cp -a "$REPO/$hook" "$REPO/$hook.sig" "$air/usr/share/laden-installer/pkgs/"
 
 # 3. build pacman.conf: fresh cache first, the host cache read-only as a fallback.
 sed -i "/^\[options\]/a CacheDir = $CACHE\nCacheDir = /var/cache/pacman/pkg" "$PROF/pacman.conf"

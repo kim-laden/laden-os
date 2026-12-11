@@ -27,7 +27,7 @@ else
   media=(-drive file="$STICK",if=none,id=u0,format=raw -device usb-storage,bus=xhci.0,drive=u0,removable=on,bootindex=0)
 fi
 rm -f "$DIR"/{qmp,serial,mon}.sock
-exec nice -n 19 ionice -c3 qemu-system-x86_64 -machine q35,accel=kvm,vmport=off -cpu host -m 6144 -smp 4 \
+exec nice -n 19 ionice -c3 qemu-system-x86_64 -machine q35,accel=kvm,vmport=off -cpu "${LADEN_VM_CPU:-host}" -m 6144 -smp 4 \
   -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 "${media[@]}" \
   -nic user,model=virtio-net-pci -vga virtio -display none \
   -chardev socket,id=s0,path="$DIR/serial.sock",server=on,wait=off,logfile="$DIR/serial-$mode.log",logappend=on -serial chardev:s0 \

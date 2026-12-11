@@ -4,7 +4,7 @@ Hard depends = small essentials (all resolvable from the configured repos);
 everything big or optional goes to optdepends.  Edit the lists here, re-run."""
 import os
 VER, REL = "2026.11.09", "1"
-RELS = {"desktop": "6", "gaming": "2", "streaming": "2", "pentest": "3"}  # per-meta pkgrel bumps
+RELS = {"desktop": "7", "gaming": "3", "streaming": "3", "pentest": "3", "creator": "2", "full": "2"}  # per-meta pkgrel bumps
 B = "[blackarch]"
 M = {
  "desktop": ("Laden OS base desktop: KDE Plasma, Laden branding, tools and audio", [
@@ -18,20 +18,20 @@ M = {
    "kdeplasma-addons","plasma6-applets-compact-pager","discover","flatpak","chromium"], [
    ("linux-laden","Laden kernel (default boot entry)"),
    ("linux-laden-headers","headers for DKMS modules (NVIDIA, xpadneo)"),
-   ("linux-cachyos-lts","fallback LTS kernel"),
+   ("linux-laden-generic","Laden kernel for older CPUs without AVX2"),("linux-lts","fallback LTS kernel (Arch)"),
    ("limine","bootloader"),("plymouth","boot splash"),
    ("wezterm","Laden default terminal"),("kate","text editor"),
    ("btrfs-assistant","btrfs snapshots GUI"),("snapper","btrfs snapshots"),
    ("paru","AUR helper"),("yay","AUR helper"),("chwd","hardware/driver detection"),
    ("power-profiles-daemon","power profiles"),("ananicy-cpp","process priority daemon"),
-   ("cachyos-settings","CachyOS system tuning"),("pipewire-jack","JACK apps on PipeWire")]),
+   ("laden-settings","Laden OS system defaults (zram, sysctl, I/O schedulers)"),("pipewire-jack","JACK apps on PipeWire")]),
  "gaming": ("Laden OS gaming: Steam, Proton/Wine, overlays, controllers", [
    "steam","steam-devices","gamemode","lib32-gamemode","mangohud","lib32-mangohud","gamescope",
    "vulkan-icd-loader","lib32-vulkan-icd-loader","lib32-pipewire",
    "umu-launcher","protonup-qt","ttf-liberation","laden-gaming-tweaks"], [
-   ("proton-cachyos-slr","Proton-CachyOS (Steam Linux Runtime), ~1.6 GB"),
-   ("proton-cachyos-native","Proton-CachyOS native build, ~1.6 GB"),
-   ("wine-cachyos-opt","Wine-CachyOS, ~770 MB"),("wine","Wine, ~600 MB"),
+   
+   
+   ("wine","Wine, ~600 MB"),
    ("wine-mono","Wine .NET"),("wine-gecko","Wine HTML engine"),
    ("winetricks","Wine helper"),("protontricks","winetricks for Proton"),
    ("lutris","game launcher"),("heroic-games-launcher","Epic/GOG/Amazon launcher"),
@@ -46,7 +46,7 @@ M = {
    ("lib32-opencl-nvidia","NVIDIA 32-bit OpenCL"),("nvidia-prime","PRIME offload (laptops)"),
    ("vulkan-intel","Intel Vulkan"),("lib32-vulkan-intel","Intel 32-bit Vulkan"),
    ("vulkan-radeon","AMD Vulkan"),("lib32-vulkan-radeon","AMD 32-bit Vulkan"),
-   ("lib32-mesa","32-bit Mesa"),("cachyos-gaming-meta","CachyOS gaming bundle")]),
+   ("lib32-mesa","32-bit Mesa")]),
  "creator": ("Laden OS creator: video, audio and image editing", [
    "kdenlive","ffmpeg","imagemagick","mpv","yt-dlp","qpwgraph","easyeffects"], [
    ("blender","3D, ~385 MB"),("gimp","image editor"),("krita","painting"),
@@ -56,12 +56,11 @@ M = {
    ("scribus","desktop publishing"),("freecad","CAD, ~300 MB"),
    ("ardour","DAW"),("reaper","DAW"),("calf","audio plugins"),("lsp-plugins","audio plugins"),
    ("rnnoise","noise suppression"),("helvum","PipeWire patchbay"),
-   ("vlc","media player"),("vlc-plugins-all","all VLC plugins"),("mediainfo-gui","media info"),
-   ("davinci-resolve","DaVinci Resolve [cachyos], ~3.3 GB download / 7.3 GB installed")]),
+   ("vlc","media player"),("vlc-plugins-all","all VLC plugins"),("mediainfo-gui","media info")]),
  "streaming": ("Laden OS streaming: OBS, PipeWire capture, virtual camera", [
    "obs-studio","pipewire","pipewire-pulse","wireplumber","xdg-desktop-portal",
    "gst-plugin-pipewire","v4l-utils","streamlink"], [
-   ("obs-studio-browser","OBS with browser source/websocket [cachyos], provides obs-studio"),
+   
    ("obs-vkcapture","Vulkan/OpenGL game capture"),("lib32-obs-vkcapture","32-bit game capture"),
    ("obs-gstreamer","GStreamer sources/encoders for OBS"),
    ("v4l2loopback-utils","v4l2loopback tools"),

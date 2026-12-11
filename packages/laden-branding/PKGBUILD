@@ -2,7 +2,7 @@
 # Assets come from the project tree (rebrand/assets, branding/), not duplicated here.
 pkgname=laden-branding
 pkgver=2026.11.09
-pkgrel=13
+pkgrel=14
 pkgdesc='Laden OS identity, logos, Limine splash, Plymouth theme, wallpapers and fastfetch logo'
 arch=('any')
 url='https://laden.no'
@@ -31,6 +31,7 @@ package() {
   install -Dm0644 "${_assets}/os-identity/os-release"  "${d}/usr/share/laden/os-identity/os-release"
   install -Dm0644 "${_assets}/os-identity/lsb-release" "${d}/usr/share/laden/os-identity/lsb-release"
   install -Dm0755 laden-apply-branding "${d}/usr/lib/laden/laden-apply-branding"
+  install -Dm0644 "${_root}/NOTICE" "${d}/usr/share/licenses/laden-os/NOTICE"
   install -Dm0644 -t "${d}/usr/share/libalpm/hooks" \
     50-laden-identity.hook 55-laden-limine-splash.hook 56-laden-plymouth.hook
 
