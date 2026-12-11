@@ -1,0 +1,68 @@
+# Maintainer: Laden OS Repo <admin@laden.no>
+# laden-settings: Laden OS system defaults, forked from CachyOS-Settings
+# (https://github.com/CachyOS/CachyOS-Settings, pinned commit below; credit to the
+# CachyOS team). Kept: zram, sysctl, I/O schedulers, writeback/SATA/hdparm rules,
+# limits, journald size, timeouts, NTSYNC, THP and coredump tmpfiles, audio PM.
+# Dropped: paste/bugreport/dlss/eac/topmem helpers, the logo, debuginfod URL,
+# GNOME login override, regdomain units, oomd generator, pci-latency.
+pkgname=laden-settings
+pkgver=1.4.9
+pkgrel=1
+_commit=984681c7d143641944ab7caf50817017bcd2af8d
+pkgdesc='Laden OS system defaults: zram, sysctl, I/O schedulers and limits'
+arch=('any')
+url='https://laden.no'
+license=('GPL-3.0-or-later')
+depends=('zram-generator' 'systemd')
+optdepends=('ananicy-cpp: process priorities' 'laden-ananicy-rules: rules for ananicy-cpp')
+provides=('ntsync-common')
+conflicts=('cachyos-settings')
+replaces=('cachyos-settings')
+makedepends=('git')
+source=("CachyOS-Settings::git+https://github.com/CachyOS/CachyOS-Settings.git#commit=${_commit}")
+sha256sums=('SKIP')
+
+package() {
+  cd CachyOS-Settings/usr
+  local keep=(
+    lib/sysctl.d/70-cachyos-settings.conf:lib/sysctl.d/70-laden-settings.conf
+    lib/systemd/zram-generator.conf
+    lib/udev/rules.d/30-zram.rules
+    lib/udev/rules.d/50-sata.rules
+    lib/udev/rules.d/60-ioschedulers.rules
+    lib/udev/rules.d/61-writeback-limits.rules
+    lib/udev/rules.d/69-hdparm.rules
+    lib/udev/rules.d/40-hpet-permissions.rules
+    lib/udev/rules.d/99-cpu-dma-latency.rules
+    lib/udev/rules.d/20-audio-pm.rules
+    lib/udev/audio-pm-ctl
+    lib/udev/rules.d/71-nvidia.rules
+    lib/modprobe.d/amdgpu.conf
+    lib/modprobe.d/nvidia.conf
+    lib/modprobe.d/blacklist.conf
+    lib/modules-load.d/ntsync.conf
+    lib/tmpfiles.d/thp.conf
+    lib/tmpfiles.d/coredump.conf
+    lib/systemd/journald.conf.d/00-journal-size.conf
+    lib/systemd/system.conf.d/00-timeout.conf
+    lib/systemd/system.conf.d/10-limits.conf
+    lib/systemd/user.conf.d/00-timeout.conf
+    lib/systemd/user.conf.d/10-limits.conf
+    lib/systemd/system/rtkit-daemon.service.d/override.conf
+    lib/systemd/system/user@.service.d/delegate.conf
+    lib/systemd/timesyncd.conf.d/10-timesyncd.conf
+    lib/NetworkManager/conf.d/dns.conf
+    bin/game-performance
+    bin/kerver
+    bin/zink-run
+  )
+  local e src dst
+  for e in "${keep[@]}"; do
+    src=${e%%:*}; dst=${e#*:}
+    [[ -e $src ]] || { echo "laden-settings: upstream file $src missing" >&2; return 1; }
+    install -Dm"$( [[ -x $src ]] && echo 755 || echo 644 )" "$src" "$pkgdir/usr/$dst"
+  done
+  install -Dm644 ../../CachyOS-Settings/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE" 2>/dev/null || true
+  # no upstream distro name in shipped text
+  grep -rIl -i cachy "$pkgdir" | xargs -r sed -i -e 's/CachyOS/Laden OS/g' -e 's/cachyos/laden/g'
+}

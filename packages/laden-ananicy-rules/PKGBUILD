@@ -1,0 +1,29 @@
+# Maintainer: Laden OS Repo <admin@laden.no>
+# Rules for ananicy-cpp (Arch extra), forked from CachyOS/ananicy-rules (pinned commit;
+# credit to the CachyOS team and contributors).
+pkgname=laden-ananicy-rules
+pkgver=1.1.50
+pkgrel=1
+_commit=a781d2c5d962c375ba189dec49f6e6633eaebc5a
+pkgdesc='Laden OS process priority rules for ananicy-cpp'
+arch=('any')
+url='https://laden.no'
+license=('GPL-3.0-only')
+depends=('ananicy-cpp')
+provides=('ananicy-rules')
+conflicts=('cachyos-ananicy-rules' 'ananicy-rules-git')
+replaces=('cachyos-ananicy-rules')
+makedepends=('git')
+backup=('etc/ananicy.d/ananicy.conf')
+source=("ananicy-rules::git+https://github.com/CachyOS/ananicy-rules.git#commit=${_commit}")
+sha256sums=('SKIP')
+
+package() {
+  cd ananicy-rules
+  install -d "$pkgdir/etc/ananicy.d"
+  cp -r --no-preserve=ownership 00-default 00-cgroups.cgroups 00-types.types ananicy.conf "$pkgdir/etc/ananicy.d/" 2>/dev/null \
+    || cp -r --no-preserve=ownership ./* "$pkgdir/etc/ananicy.d/"
+  rm -rf "$pkgdir/etc/ananicy.d/"{README*,LICENSE,.git*}
+  [[ -f LICENSE ]] && install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  grep -rIl -i cachy "$pkgdir" | xargs -r sed -i -e 's/CachyOS/Laden OS/g' -e 's/cachyos/laden/g'
+}
