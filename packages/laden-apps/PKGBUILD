@@ -1,7 +1,7 @@
 # Maintainer: Laden OS Repo <admin@laden.no>
 pkgname=laden-apps
 pkgver=1.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Laden OS one-click installers for Steam and other big apps (netinstall picker)'
 arch=('any')
 url='https://laden.no'

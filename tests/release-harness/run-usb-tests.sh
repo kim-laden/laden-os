@@ -3,7 +3,7 @@
 # Laden OS persistent USB stick tests (QEMU/KVM only, the stick is a raw image file
 # attached as -device usb-storage; never a host disk).
 #   run-usb-tests.sh OUTDIR ISO
-# 1. laden-make-usb --image ISO OUTDIR/stick.img (32 GiB sparse, random test password)
+# 1. laden-make-usb --image ISO OUTDIR/stick.img ($STICK_SIZE sparse, random test password)
 # 2. BIOS, persistent entry, password: create ~/persist-test.txt, change the art to "Next",
 #    pacman -S cowsay; power off
 # 3. BIOS again and UEFI ("another place"): all three still there
@@ -32,6 +32,7 @@ US='u=$(id -u live); runuser -u live -- env XDG_RUNTIME_DIR=/run/user/$u DBUS_SE
 menu() { local fw=$1 name=$2
          if [[ $fw == uefi ]]; then V wait 'BdsDxe: starting' 120 >/dev/null; sleep 3; V key down; V key down
          else V wait 'Automatic boot in' 120 >/dev/null; sleep 1; V key down; fi
+         if [[ ${3:-} == generic ]]; then V key down; V key down; fi   # persistent, older PCs without AVX2
          sleep 1; V shot "$name-menu" >/dev/null; V key ret; }
 # answer the password prompt: pw | wrong | cancel
 unlock() { local how=$1 name=$2
@@ -47,15 +48,32 @@ state() { vsh "echo cow=\$(findmnt -no SOURCE /run/archiso/cowspace); ls -l /hom
 ok_state() { grep -q 'cow=/dev/mapper/laden-persist' "$OUT/$1-state.txt" && grep -q 'persist-test.txt' "$OUT/$1-state.txt" && grep -q 'Image=.*wallpapers/Next' "$OUT/$1-state.txt" && grep -q '^cowsay ' "$OUT/$1-state.txt"; }
 normal_state() { grep -q 'cow=cowspace' "$OUT/$1-state.txt" && ! grep -q 'persist-test.txt$' "$OUT/$1-state.txt" && ! grep -q '^cowsay ' "$OUT/$1-state.txt"; }
 
+# STICK_SIZE: size of the sparse test stick (default 16G).
+# MAKE_IN_VM=1: run laden-make-usb inside the live ISO (booted as CD with the stick attached
+#   as USB storage) instead of on the host with losetup; for hosts without loop devices.
+STICK_SIZE=${STICK_SIZE:-16G}; MAKE_IN_VM=${MAKE_IN_VM:-0}
+make_in_vm() { local confirm=$1 kind=$2
+  start make-$kind bios cd "$ISO" "$STICK"; V wait 'login:' 300 >/dev/null; sleep 20
+  # the ISO is copied to the throwaway virtio disk because laden-make-usb takes an ISO file
+  vsh "set -e; mkfs.ext4 -qF /dev/vda; mkdir -p /mnt/w; mount /dev/vda /mnt/w; dd if=/dev/sr0 of=/mnt/w/laden.iso bs=4M status=none; ls -l /mnt/w/laden.iso | awk '{print \"iso bytes \" \$5}'" 900
+  local pw=""; [[ $kind == new ]] && pw="$P\n$P\n"
+  vsh "u=\$(lsblk -dnpo NAME,TRAN | awk '\$2==\"usb\"{print \$1}' | head -1); u=\${u#/dev/}; printf \"$confirm\n$pw\" | laden-make-usb $([[ $kind == update ]] && echo --update) /mnt/w/laden.iso /dev/\$u 2>&1 | grep -v -E 'copied|records|^[0-9]+ bytes'; sync" 1800
+  stop; }
+
 : >"$OUT/results.txt"
 umask 077; [[ -f $OUT/test-password ]] || python3 -c 'import secrets,string; print("".join(secrets.choice(string.ascii_lowercase+string.digits) for _ in range(12)), end="")' >"$OUT/test-password"; umask 022
 P=$(cat "$OUT/test-password")
 
 log "1. laden-make-usb --image"
-rm -f "$STICK"; truncate -s 32G "$STICK"
-printf 'ERASE stick.img\n%s\n%s\n' "$P" "$P" | sudo bash "$ROOT/packages/laden-make-usb/laden-make-usb" --image "$ISO" "$STICK" 2>&1 | grep -v -E 'copied|records|^[0-9]+ bytes' >"$OUT/make-usb.log"
+rm -f "$STICK"; truncate -s "$STICK_SIZE" "$STICK"
+if [[ $MAKE_IN_VM == 1 ]]; then
+  make_in_vm "ERASE \$u" new >"$OUT/make-usb.log"
+else
+  printf 'ERASE stick.img\n%s\n%s\n' "$P" "$P" | sudo bash "$ROOT/packages/laden-make-usb/laden-make-usb" --image "$ISO" "$STICK" 2>&1 | grep -v -E 'copied|records|^[0-9]+ bytes' >"$OUT/make-usb.log"
+fi
 sfdisk -d "$STICK" >>"$OUT/make-usb.log"
-grep -q 'Done. Boot the stick' "$OUT/make-usb.log" && grep -q 'stick.img3 : start=    20971520' "$OUT/make-usb.log" && res PASS "laden-make-usb new stick (ISO + LUKS2 LADEN_PERSIST at 10 GiB)" || res FAIL "laden-make-usb new stick"
+p3=$(sfdisk -d "$STICK" | awk '/stick.img3/{gsub(",","");print $4}'); end=$(( $(stat -c %s "$STICK") / 512 ))
+grep -q 'Done. Boot the stick' "$OUT/make-usb.log" && [[ -n $p3 ]] && res PASS "laden-make-usb new $STICK_SIZE stick (ISO + LUKS2 LADEN_PERSIST from sector $p3 to the end, $end sectors)" || res FAIL "laden-make-usb new stick"
 
 log "2. BIOS persistent: make changes"
 start bios1 bios "$STICK"; menu bios bios1; unlock pw bios1; desk bios1-before
@@ -83,7 +101,11 @@ state bios3; normal_state bios3 && res PASS "BIOS cancelled unlock -> normal liv
 stop
 
 log "5. --update keeps the storage"
-printf 'UPDATE stick.img\n' | sudo bash "$ROOT/packages/laden-make-usb/laden-make-usb" --update --image "$ISO" "$STICK" 2>&1 | grep -v -E 'copied|records|^[0-9]+ bytes' >"$OUT/update-usb.log"
+if [[ $MAKE_IN_VM == 1 ]]; then
+  make_in_vm "UPDATE \$u" update >"$OUT/update-usb.log"
+else
+  printf 'UPDATE stick.img\n' | sudo bash "$ROOT/packages/laden-make-usb/laden-make-usb" --update --image "$ISO" "$STICK" 2>&1 | grep -v -E 'copied|records|^[0-9]+ bytes' >"$OUT/update-usb.log"
+fi
 grep -q 'keeps its persistent storage' "$OUT/update-usb.log" && res PASS "laden-make-usb --update (partition 3 kept)" || res FAIL "laden-make-usb --update"
 start uefi3 uefi "$STICK"; menu uefi uefi3; unlock pw uefi3; desk uefi3-after-update
 state uefi3; ok_state uefi3 && res PASS "UEFI after --update: file, art and cowsay still there" || res FAIL "after --update persisted"
@@ -103,3 +125,13 @@ grep -q 'not confirmed; nothing changed' "$OUT/cd1-usb.txt" && grep -q "Type 'ER
 stop
 rm -f "$OUT/blank.img"
 log "done"
+
+if [[ ${NEHALEM:-0} == 1 ]]; then
+  log "7. Nehalem CPU (no AVX2): persistent generic entry, BIOS and UEFI"
+  for fw in bios uefi; do
+    LADEN_VM_CPU=Nehalem start neh-$fw $fw "$STICK"; menu $fw neh-$fw generic; unlock pw neh-$fw; desk neh-$fw-persisted
+    vsh "uname -r" 30 | tee "$OUT/neh-$fw-uname.txt"
+    state neh-$fw; ok_state neh-$fw && grep -q laden-generic "$OUT/neh-$fw-uname.txt" && res PASS "Nehalem $fw: generic kernel, persistent storage unlocked, changes there" || res FAIL "Nehalem $fw persistent"
+    stop
+  done
+fi

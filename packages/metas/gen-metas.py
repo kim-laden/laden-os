@@ -4,7 +4,7 @@ Hard depends = small essentials (all resolvable from the configured repos);
 everything big or optional goes to optdepends.  Edit the lists here, re-run."""
 import os
 VER, REL = "2026.11.09", "1"
-RELS = {"desktop": "7", "gaming": "3", "streaming": "3", "pentest": "3", "creator": "2", "full": "2"}  # per-meta pkgrel bumps
+RELS = {"desktop": "7", "gaming": "3", "streaming": "3", "pentest": "4", "creator": "2", "full": "2"}  # per-meta pkgrel bumps
 B = "[blackarch]"
 M = {
  "desktop": ("Laden OS base desktop: KDE Plasma, Laden branding, tools and audio", [

@@ -4,7 +4,7 @@
 # Unmodified copy of the window decoration, Plasma style and colour scheme used on ladenx.
 pkgname=laden-theme-exposeair
 pkgver=2.1
-pkgrel=1
+pkgrel=2
 pkgdesc='Expose Air Dark window decoration (Laden OS default), Plasma style and colour scheme'
 arch=('any')
 url='https://store.kde.org/p/2357388'

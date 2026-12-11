@@ -53,8 +53,9 @@ hook=$(bsdtar -xOf "$REPO/laden.db.tar.zst" '*/desc' | awk '/^%FILENAME%/{getlin
   || { echo "limine-mkinitcpio-hook missing from $REPO" >&2; exit 2; }
 cp -a "$REPO/$hook" "$REPO/$hook.sig" "$air/usr/share/laden-installer/pkgs/"
 
-# 3. build pacman.conf: fresh cache first, the host cache read-only as a fallback.
-sed -i "/^\[options\]/a CacheDir = $CACHE\nCacheDir = /var/cache/pacman/pkg" "$PROF/pacman.conf"
+# 3. build pacman.conf: a fresh cache only. ladenx's own cache holds CachyOS builds with the
+#    same file names as Arch/Laden packages (limine, dkms, ckbcomp...), so it is never used.
+sed -i "/^\[options\]/a CacheDir = $CACHE" "$PROF/pacman.conf"
 grep -q CacheDir "$air/etc/pacman.conf" && { echo "live pacman.conf must not have CacheDir" >&2; exit 2; }
 
 # 4. disk + priority watchdog (ananicy may renice mksquashfs/zstd; push them back to idle priority)

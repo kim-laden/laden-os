@@ -1,7 +1,7 @@
 # Maintainer: Laden OS Repo <admin@laden.no>
 pkgname=laden-terminal
 pkgver=1.0.0
-pkgrel=5
+pkgrel=6
 pkgdesc='Laden OS LCP/CockPit terminal look: fish greeting/prompt, fastfetch, LadenDark theme'
 arch=('any')
 url='https://laden.no'

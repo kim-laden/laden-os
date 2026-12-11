@@ -24,7 +24,7 @@ for p in "$@"; do
   sudo cp -a --reflink=auto "$BASE" "$W"
   # some recipes read repo files via $startdir/../.. (rebrand/assets, NOTICE)
   sudo mkdir -p "$W/build/repo/packages/$p" "$W/build/out" "$W/build/src" "$W/build/local"
-  sudo cp -a "$d/." "$W/build/repo/packages/$p/"
+  sudo cp -aL "$d/." "$W/build/repo/packages/$p/"   # -L: cached upstream tarballs are symlinks
   sudo cp -a "$ROOT/rebrand" "$ROOT/NOTICE" "$ROOT/LICENSE" "$W/build/repo/"
   if grep -q "_root}/branding" "$d/PKGBUILD"; then sudo cp -a --reflink=auto "$ROOT/branding" "$W/build/repo/"; fi
   for dep in ${LOCALDEPS[$p]:-}; do
