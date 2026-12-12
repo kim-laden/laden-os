@@ -20,7 +20,7 @@ if [[ $mode == installed ]]; then   # target-finish removes the installer from t
   t "installer removed from installed system" bash -c "! pacman -Q laden-calamares-config"
 else
   t "laden_persist initcpio hook in the live image" test -f /etc/initcpio/hooks/laden_persist
-  t "laden-calamares-config -15" bash -c "pacman -Q laden-calamares-config | grep -q ' 1.0.0-15$'"
+  t "laden-calamares-config -16" bash -c "pacman -Q laden-calamares-config | grep -q ' 1.0.0-16$'"
   t "chcon shim for Calamares" test -x /usr/lib/laden-installer/shim/chcon
   t "live autologin via plasmalogin" grep -q 'User=live' /etc/plasmalogin.conf.d/00-laden-live.conf
   t "live display-manager -> plasmalogin" bash -c "readlink /etc/systemd/system/display-manager.service | grep -q plasmalogin.service"
