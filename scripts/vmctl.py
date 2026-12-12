@@ -75,7 +75,7 @@ elif cmd in ("sh", "wait"):
     s = conn("serial.sock"); s.settimeout(1); buf = ""
     if cmd == "sh":
         tag = "END%d" % int(time.time() * 1000)
-        s.sendall(("export TERM=dumb PS1='# ' PROMPT_COMMAND=; " + args[0] + "; echo " + tag + "=$?\n").encode())
+        s.sendall(("export TERM=dumb PS1='# ' PROMPT_COMMAND=; " + (("( " + args[0] + " )") if args[0].lstrip().startswith("set -e") else args[0]) + "; echo " + tag + "=$?\n").encode())
         pat, tmo = tag + r"=(\d+)", float(args[1]) if len(args) > 1 else 120
     else:
         pat, tmo = args[0], float(args[1])
