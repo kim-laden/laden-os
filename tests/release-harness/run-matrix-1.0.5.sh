@@ -17,8 +17,12 @@ usbpid=$!
 wait %2 %3 2>/dev/null; note "host-CPU install runs finished"
 LADEN_VM_CPU=Nehalem GENERIC=1 bash "$H/run-vm-tests.sh" "$OUT/vm-bios-nehalem" bios "$ISO" install >"$OUT/vm-bios-nehalem.log" 2>&1 &
 LADEN_VM_CPU=Nehalem GENERIC=1 bash "$H/run-vm-tests.sh" "$OUT/vm-uefi-nehalem" uefi "$ISO" install >"$OUT/vm-uefi-nehalem.log" 2>&1 &
+wait %4 %5 2>/dev/null; note "Nehalem install runs finished"
+# phase 3: the "Install Laden OS" boot entry (auto-started fullscreen installer), install from it
+INSTALL_ENTRY=1 bash "$H/run-vm-tests.sh" "$OUT/vm-bios-installentry" bios "$ISO" install >"$OUT/vm-bios-installentry.log" 2>&1 &
+INSTALL_ENTRY=1 bash "$H/run-vm-tests.sh" "$OUT/vm-uefi-installentry" uefi "$ISO" install >"$OUT/vm-uefi-installentry.log" 2>&1 &
 wait
-for d in vm-bios-host vm-uefi-host vm-bios-nehalem vm-uefi-nehalem; do
+for d in vm-bios-host vm-uefi-host vm-bios-nehalem vm-uefi-nehalem vm-bios-installentry vm-uefi-installentry; do
   for f in checks-live checks-installed; do [[ -f $OUT/$d/$f.txt ]] && note "$d $f: $(grep -c ^PASS "$OUT/$d/$f.txt") PASS, $(grep -c ^FAIL "$OUT/$d/$f.txt") FAIL"; done
 done
 [[ -f $OUT/usb16/results.txt ]] && note "usb16: $(grep -c ^PASS "$OUT/usb16/results.txt") PASS, $(grep -c ^FAIL "$OUT/usb16/results.txt") FAIL"
