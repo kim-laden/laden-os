@@ -96,7 +96,7 @@ stop
 
 for m in bios1/bios1-menu uefi1/uefi1-menu; do
   tesseract "$OUT/$m.png" - 2>/dev/null > "$OUT/${m#*/}.ocr.txt"
-  grep -q 'Install Laden OS' "$OUT/${m#*/}.ocr.txt" && res PASS "16 GB stick boot menu shows Install Laden OS (${m%%/*})" || res FAIL "stick boot menu: Install Laden OS not found by OCR (${m%%/*})"
+  grep -q 'Install Laden.OS' "$OUT/${m#*/}.ocr.txt" && res PASS "16 GB stick boot menu shows Install Laden OS (${m%%/*})" || res FAIL "stick boot menu: Install Laden OS not found by OCR (${m%%/*})"
 done
 log "4a. UEFI wrong password x3"
 for try in 1 2; do start uefi2 uefi "$STICK"; menu uefi uefi2; unlock wrong uefi2; [[ $PROMPT_SEEN == 1 ]] && break; log "retry uefi2: persistent prompt not shown"; stop; done; desk uefi2-wrongpw

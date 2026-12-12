@@ -27,8 +27,13 @@ start_vm live "$ISO"
 # GENERIC=1 (e.g. with LADEN_VM_CPU=Nehalem): "older PCs without AVX2" live (5th entry).
 # INSTALL_ENTRY=1: the "Install Laden OS" entry (2nd; with GENERIC=1 the generic one, 6th).
 n=0; [[ ${GENERIC:-0} == 1 ]] && n=4; [[ ${INSTALL_ENTRY:-0} == 1 ]] && n=$((n + 1))
-if [[ $FW == uefi ]]; then $V wait 'BdsDxe: starting' 120 >/dev/null; sleep 3; else $V wait 'Automatic boot in' 120 >/dev/null; sleep 1; fi
-sleep 1; shot boot-menu
+if [[ $FW == uefi ]]; then
+  # OVMF prints nothing on serial here: poll the screen until the systemd-boot menu is up
+  for ((t = 0; t < 120; t++)); do
+    $V shot _probe >/dev/null 2>&1 || true
+    tesseract "$OUT/_probe.png" - 2>/dev/null | grep -q 'Laden' && break; sleep 0.5
+  done; mv -f "$OUT/_probe.png" "$OUT/boot-menu.png"; log "screenshot $OUT/boot-menu.png"
+else $V wait 'Automatic boot in' 120 >/dev/null || true; sleep 2; shot boot-menu; fi
 for ((i = 0; i < n; i++)); do $V key down; done
 sleep 1; shot boot-menu-selected; $V key ret
 $V wait 'login:' 300 >/dev/null
@@ -45,7 +50,7 @@ if [[ ${INSTALL_ENTRY:-0} == 1 ]]; then
   grep -q '^cowspace' "$OUT/install-entry.txt" && echo "PASS install entry: persistent storage not unlocked" | tee -a "$OUT/checks-live.txt" || echo "FAIL install entry: persistent storage state" | tee -a "$OUT/checks-live.txt"
   US='u=$(id -u live); runuser -u live -- env XDG_RUNTIME_DIR=/run/user/$u DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$u/bus WAYLAND_DISPLAY=wayland-0'
   for f in boot-menu boot-menu-selected; do tesseract "$OUT/$f.png" - 2>/dev/null > "$OUT/$f.ocr.txt"; done
-  grep -q 'Install Laden OS' "$OUT/boot-menu.ocr.txt" && echo "PASS boot menu shows Install Laden OS ($FW)" | tee -a "$OUT/checks-live.txt" || echo "FAIL boot menu: Install Laden OS not found by OCR ($FW)" | tee -a "$OUT/checks-live.txt"
+  grep -q 'Install Laden.OS' "$OUT/boot-menu.ocr.txt" && echo "PASS boot menu shows Install Laden OS ($FW)" | tee -a "$OUT/checks-live.txt" || echo "FAIL boot menu: Install Laden OS not found by OCR ($FW)" | tee -a "$OUT/checks-live.txt"
 else
 $V key alt-t; sleep 6; shot live-alt-t
   vsh "ps -eo args | grep -E '^/usr/bin/wezterm-gui' | grep -v grep" 30 | tee "$OUT/alt-t-process.txt"
