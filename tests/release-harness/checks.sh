@@ -20,7 +20,7 @@ if [[ $mode == installed ]]; then   # target-finish removes the installer from t
   t "installer removed from installed system" bash -c "! pacman -Q laden-calamares-config"
 else
   t "laden_persist initcpio hook in the live image" test -f /etc/initcpio/hooks/laden_persist
-  t "laden-calamares-config -16" bash -c "pacman -Q laden-calamares-config | grep -q ' 1.0.0-16$'"
+  t "laden-calamares-config -17" bash -c "pacman -Q laden-calamares-config | grep -q ' 1.0.0-17$'"
   t "chcon shim for Calamares" test -x /usr/lib/laden-installer/shim/chcon
   t "live autologin via plasmalogin" grep -q 'User=live' /etc/plasmalogin.conf.d/00-laden-live.conf
   t "live display-manager -> plasmalogin" bash -c "readlink /etc/systemd/system/display-manager.service | grep -q plasmalogin.service"
@@ -86,4 +86,20 @@ if [[ $mode == installed ]]; then
   t "no live autologin left" bash -c "! grep -rqs 'User=live' /etc/sddm.conf.d /etc/plasmalogin.conf /etc/plasmalogin.conf.d"
   t "no live user" bash -c "! id live"
   t "fresh pacman keyring has blackarch" bash -c "pacman-key --list-keys 2>/dev/null | grep -qi blackarch"
+fi
+# 1.0.5: first-boot performance tuner (laden-tune). Live: installed but dormant. Installed: enabled, not run yet
+# (the first boot has not happened inside the chroot); the real first boot is checked by check-firstboot-tune.sh.
+t "laden-firstboot-tune installed" bash -c "pacman -Q laden-firstboot-tune && test -x /usr/bin/laden-tune && test -x /usr/lib/laden/laden-power-profile"
+t "tuner deps in the image: scx-tools scx-scheds ananicy-cpp laden-ananicy-rules gamemode lib32-gamemode power-profiles-daemon" pacman -Q scx-tools scx-scheds ananicy-cpp laden-ananicy-rules gamemode lib32-gamemode power-profiles-daemon
+t "laden-tune --dry-run runs and changes nothing" bash -c "laden-tune --dry-run | grep -q 'dry-run: done' && ! test -e /var/lib/laden/firstboot-tune.done"
+t "laden-power-profile udev rule shipped" test -f /usr/lib/udev/rules.d/61-laden-power-profile.rules
+if [[ $mode == installed ]]; then
+  t "installed: laden-firstboot-tune.service enabled, not run yet" bash -c "systemctl is-enabled laden-firstboot-tune.service && ! test -e /var/lib/laden/firstboot-tune.done"
+  if ! lspci -n 2>/dev/null | grep -qi ' 03[0-9a-f][0-9a-f]: 10de:'; then
+    t "installed: no NVIDIA GPU, so no nvidia-drm on the kernel command line" bash -c "! grep -rq nvidia-drm /etc/default/limine /etc/kernel/cmdline"
+  fi
+else
+  t "live: laden-firstboot-tune.service is NOT enabled" bash -c "! systemctl is-enabled laden-firstboot-tune.service"
+  t "live: laden-tune refuses to run (nothing done, no stamp)" bash -c "laden-tune 2>&1 | grep -q 'live ISO session' && ! test -e /var/lib/laden/firstboot-tune.done"
+  t "live: unit conditions block it" bash -c "grep -q '^ConditionPathExists=!/run/archiso' /usr/lib/systemd/system/laden-firstboot-tune.service && test -d /run/archiso"
 fi

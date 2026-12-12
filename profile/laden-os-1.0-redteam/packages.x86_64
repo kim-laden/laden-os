@@ -38,6 +38,8 @@ power-profiles-daemon
 laden-settings
 ananicy-cpp
 laden-ananicy-rules
+laden-firstboot-tune
+lib32-gamemode
 # --- installer (plasma-login-manager: display manager on installed systems, as on ladenx)
 laden-calamares
 laden-calamares-config

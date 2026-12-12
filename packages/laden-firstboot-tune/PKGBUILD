@@ -1,0 +1,35 @@
+# Maintainer: Laden OS Repo <admin@laden.no>
+# One-shot first-boot performance tuner for an installed Laden OS (laden-tune).
+pkgname=laden-firstboot-tune
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Laden OS first-boot performance tuner: detects the hardware, tunes once, disables itself'
+arch=('any')
+url='https://laden.no'
+license=('GPL-3.0-or-later')
+depends=('bash' 'systemd' 'util-linux' 'coreutils' 'gawk' 'sed' 'grep' 'diffutils' 'procps-ng'
+         'power-profiles-daemon')
+optdepends=('scx-scheds: scx_lavd for the sched-ext scheduler'
+            'scx-tools: scx_loader (D-Bus loader driven by the Laden Scheduler app)'
+            'laden-scheduler: GUI for the sched-ext scheduler'
+            'ananicy-cpp: process priorities'
+            'laden-ananicy-rules: rules for ananicy-cpp'
+            'gamemode: GameMode user service'
+            'lib32-gamemode: GameMode for 32-bit games (multilib)'
+            'flatpak: GameMode access for Prism Launcher and Sober'
+            'limine-mkinitcpio-hook: boot entry regeneration after a command line change'
+            'laden-gaming-tweaks: Laden game mode (hooks into the same scheduler)')
+source=(laden-tune laden-power-profile laden-firstboot-tune.service laden-power-profile.service
+        61-laden-power-profile.rules README.md)
+sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP)
+
+package() {
+  install -Dm755 laden-tune                     "$pkgdir/usr/bin/laden-tune"
+  install -Dm755 laden-power-profile            "$pkgdir/usr/lib/laden/laden-power-profile"
+  install -Dm644 laden-firstboot-tune.service   "$pkgdir/usr/lib/systemd/system/laden-firstboot-tune.service"
+  install -Dm644 laden-power-profile.service    "$pkgdir/usr/lib/systemd/system/laden-power-profile.service"
+  install -Dm644 61-laden-power-profile.rules   "$pkgdir/usr/lib/udev/rules.d/61-laden-power-profile.rules"
+  install -Dm644 README.md                      "$pkgdir/usr/share/doc/$pkgname/README.md"
+  # Not enabled here: the installer enables laden-firstboot-tune.service in the installed system only,
+  # so the live ISO never runs it.
+}

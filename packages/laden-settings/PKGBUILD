@@ -7,7 +7,7 @@
 # GNOME login override, regdomain units, oomd generator, pci-latency.
 pkgname=laden-settings
 pkgver=1.4.9
-pkgrel=1
+pkgrel=2
 _commit=984681c7d143641944ab7caf50817017bcd2af8d
 pkgdesc='Laden OS system defaults: zram, sysctl, I/O schedulers and limits'
 arch=('any')
@@ -62,6 +62,12 @@ package() {
     [[ -e $src ]] || { echo "laden-settings: upstream file $src missing" >&2; return 1; }
     install -Dm"$( [[ -x $src ]] && echo 755 || echo 644 )" "$src" "$pkgdir/usr/$dst"
   done
+  # Laden default: swappiness 150 (zram-backed, see zram-generator.conf), vfs_cache_pressure 50.
+  # Upstream ships 100 for swappiness. Fail the build if the sysctl file changes shape.
+  local sc="$pkgdir/usr/lib/sysctl.d/70-laden-settings.conf"
+  sed -i 's/^vm\.swappiness *=.*/vm.swappiness = 150/' "$sc"
+  grep -qx 'vm.swappiness = 150' "$sc" || { echo "laden-settings: vm.swappiness line not found" >&2; return 1; }
+  grep -qx 'vm.vfs_cache_pressure = 50' "$sc" || { echo "laden-settings: vm.vfs_cache_pressure = 50 not found" >&2; return 1; }
   install -Dm644 ../../CachyOS-Settings/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE" 2>/dev/null || true
   # no upstream distro name in shipped text
   grep -rIl -i cachy "$pkgdir" | xargs -r sed -i -e 's/CachyOS/Laden OS/g' -e 's/cachyos/laden/g'

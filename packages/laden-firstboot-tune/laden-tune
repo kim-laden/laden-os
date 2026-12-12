@@ -1,0 +1,819 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# laden-tune: Laden OS first-boot performance tuner.
+#
+# Runs once, as a systemd oneshot (laden-firstboot-tune.service) on the first boot
+# after an install. It detects the hardware, applies the tuning that fits it, writes
+# a stamp and disables its own unit. It never runs in the live ISO session.
+#
+#   laden-tune              normal run (what the service does; no-op once stamped)
+#   laden-tune --dry-run    detect and print what would be done; changes nothing
+#   laden-tune --rerun      run again by hand (ignores the stamp), idempotent
+#   laden-tune --status     stamp, last run and the log tail
+#   laden-tune --only a,b   limit to steps: power,sched,ananicy,gamemode,cmdline,sysctl,kde,services,prism
+#
+# Test hooks (never set in production): LADEN_TUNE_ROOT prefixes /etc /var /boot /usr,
+# LADEN_TUNE_SYS replaces /sys, LADEN_TUNE_PROC replaces /proc.
+set -uo pipefail
+
+R=${LADEN_TUNE_ROOT:-}
+SYS=${LADEN_TUNE_SYS:-/sys}
+PROC=${LADEN_TUNE_PROC:-/proc}
+STATE_DIR=$R/var/lib/laden/firstboot-tune
+STAMP=$R/var/lib/laden/firstboot-tune.done
+LOG=$R/var/log/laden-firstboot-tune.log
+AUTO_MARK=$R/etc/laden/tune/power-auto
+UNIT=laden-firstboot-tune.service
+SELF=$(readlink -f "$0")
+MAX_TRIES=3
+NV_ARGS=(nvidia-drm.modeset=1 nvidia-drm.fbdev=1)
+KDE_EFFECTS_OFF=(blur wobblywindows squash windowaperture)
+ALL_STEPS=(power sched ananicy gamemode cmdline sysctl kde services prism)
+
+DRY=0 RERUN=0 STATUS=0 ONLY="" LOG_READY="" tries=0
+FAILS=()
+declare -A HW=()
+
+# ---------------------------------------------------------------- helpers
+log() {
+  local line
+  line="$(date '+%F %T') laden-tune: $*"
+  printf '%s\n' "$line"
+  if ((DRY == 0)) && [[ -n $LOG_READY ]]; then printf '%s\n' "$line" >>"$LOG" 2>/dev/null || true; fi
+}
+say() { printf '%s\n' "$*"; }
+die() { printf 'laden-tune: %s\n' "$*" >&2; exit 1; }
+
+# run CMD...: run it, log its output, return its status
+run() {
+  local out rc l
+  out=$("$@" 2>&1)
+  rc=$?
+  if [[ -n $out ]]; then while IFS= read -r l; do log "    $l"; done <<<"$out"; fi
+  return $rc
+}
+
+# act "what it does" CMD...: the only way a step changes the system. Dry-run prints instead.
+act() {
+  local desc=$1
+  shift
+  if ((DRY)); then
+    say "  [dry-run] would: $desc"
+    return 0
+  fi
+  log "do: $desc"
+  if run "$@"; then return 0; fi
+  log "WARN: failed: $desc"
+  FAILS+=("$desc")
+  return 1
+}
+
+# shellcheck disable=SC2329  # called through act()
+# put_file FILE CONTENT: write CONTENT (and a newline, unless empty) to FILE atomically
+put_file() {
+  local f=$1 c=$2
+  mkdir -p "$(dirname "$f")" || return 1
+  if [[ -n $c ]]; then printf '%s\n' "$c" >"$f.laden-tune.new"; else : >"$f.laden-tune.new"; fi || return 1
+  mv "$f.laden-tune.new" "$f"
+}
+
+mode_name() {
+  if ((DRY)); then echo dry-run; elif ((RERUN)); then echo rerun; else echo first-boot; fi
+}
+
+want_step() {
+  [[ -z $ONLY ]] && return 0
+  [[ ,$ONLY, == *,"$1",* ]]
+}
+
+unit_exists() { # system unit file present?
+  local d
+  for d in "$R/etc/systemd/system" "$R/usr/lib/systemd/system" "$R/lib/systemd/system"; do
+    [[ -e $d/$1 ]] && return 0
+  done
+  return 1
+}
+svc_enabled() { systemctl is-enabled --quiet "$1" 2>/dev/null; }
+svc_active() { systemctl is-active --quiet "$1" 2>/dev/null; }
+
+readf() { [[ -r $1 ]] && tr -d '\n' <"$1"; }
+
+# ini_get FILE GROUP KEY -> value on stdout, status 1 when missing
+ini_get() {
+  [[ -r $1 ]] || return 1
+  awk -v g="$2" -v k="$3" '
+    /^\[.*\][[:space:]]*$/ { cur=$0; sub(/^\[/,"",cur); sub(/\][[:space:]]*$/,"",cur); next }
+    cur==g { i=index($0,"="); if (i>0 && substr($0,1,i-1)==k) { v=substr($0,i+1); found=1; exit } }
+    END { if (found) { print v; exit 0 } exit 1 }' "$1"
+}
+
+# ini_write FILE GROUP KEY VALUE: set KEY in [GROUP], keep everything else, atomic.
+ini_write() {
+  local f=$1 g=$2 k=$3 v=$4 tmp cur
+  if cur=$(ini_get "$f" "$g" "$k") && [[ $cur == "$v" ]]; then return 0; fi
+  mkdir -p "$(dirname "$f")" || return 1
+  tmp=$(mktemp "$f.laden-tune.XXXXXX") || return 1
+  if [[ -e $f ]]; then
+    cat "$f" >"$tmp.src" || { rm -f "$tmp" "$tmp.src"; return 1; }
+  else
+    : >"$tmp.src"
+  fi
+  if ! awk -v g="$g" -v k="$k" -v v="$v" '
+    BEGIN { done=0; ing=0; seen=0 }
+    /^\[.*\][[:space:]]*$/ {
+      if (ing && !done) { print k "=" v; done=1 }
+      cur=$0; sub(/^\[/,"",cur); sub(/\][[:space:]]*$/,"",cur)
+      ing=(cur==g); if (ing) seen=1
+      print; next }
+    ing && !done { i=index($0,"="); if (i>0 && substr($0,1,i-1)==k) { print k "=" v; done=1; next } }
+    { print }
+    END { if (!done) { if (!seen) { if (NR>0) print ""; print "[" g "]" } print k "=" v } }' "$tmp.src" >"$tmp"; then
+    rm -f "$tmp" "$tmp.src"
+    return 1
+  fi
+  rm -f "$tmp.src"
+  if [[ -e $f ]]; then chmod --reference="$f" "$tmp" 2>/dev/null || true; else chmod 0644 "$tmp"; fi
+  mv "$tmp" "$f"
+}
+
+# Hidden entry: edit a file as the user it belongs to (root never follows a user's symlinks).
+if [[ ${1:-} == --_ini-write ]]; then
+  umask 022
+  ini_write "$2" "$3" "$4" "$5"
+  exit $?
+fi
+
+# ini_set OWNER FILE GROUP KEY VALUE. OWNER empty: root writes the file (skel, /etc).
+# Otherwise: runuser -u OWNER laden-tune --_ini-write ... In dry-run only reports.
+ini_set() {
+  local owner=$1 f=$2 g=$3 k=$4 v=$5 cur=""
+  cur=$(ini_get "$f" "$g" "$k" 2>/dev/null) || cur="(unset)"
+  if [[ $cur == "$v" ]]; then
+    ((DRY)) && say "  [ok] $f [$g] $k=$v"
+    return 0
+  fi
+  if ((DRY)); then
+    say "  [dry-run] would set $f [$g] $k=$v (now: $cur)"
+    return 0
+  fi
+  if [[ -z $owner ]]; then
+    act "set $f [$g] $k=$v" ini_write "$f" "$g" "$k" "$v"
+  else
+    act "set $f [$g] $k=$v (as $owner)" runuser -u "$owner" -- "$SELF" --_ini-write "$f" "$g" "$k" "$v"
+  fi
+}
+
+# ---------------------------------------------------------------- detection
+detect_live() {
+  HW[live]=0
+  if [[ -e $R/run/archiso ]] || grep -qE '(^| )archisobasedir(=| |$)' "$PROC/cmdline" 2>/dev/null; then HW[live]=1; fi
+}
+
+ac_online() { # 0 = on AC, 1 = on battery, 2 = unknown
+  local p t scope seen=0
+  for p in "$SYS"/class/power_supply/*; do
+    [[ -d $p ]] || continue
+    t=$(readf "$p/type")
+    scope=$(readf "$p/scope")
+    [[ $scope == Device ]] && continue
+    case $t in Mains | USB*) ;; *) continue ;; esac
+    [[ -r $p/online ]] || continue
+    seen=1
+    [[ $(readf "$p/online") == 1 ]] && return 0
+  done
+  ((seen)) && return 1
+  return 2
+}
+
+detect_hw() {
+  local p t scope d cls ven chassis v
+  v=$(systemd-detect-virt 2>/dev/null) || v=""
+  [[ -z $v ]] && v=none
+  HW[virt]=$v
+  HW[cpu_vendor]=$(awk -F': *' '/^vendor_id/ { print $2; exit }' "$PROC/cpuinfo" 2>/dev/null)
+  HW[cpu_model]=$(awk -F': *' '/^model name/ { print $2; exit }' "$PROC/cpuinfo" 2>/dev/null)
+  HW[cpus]=$(grep -c '^processor' "$PROC/cpuinfo" 2>/dev/null || true)
+  HW[cpu_driver]=$(readf "$SYS/devices/system/cpu/cpu0/cpufreq/scaling_driver")
+  HW[cpu_governor]=$(readf "$SYS/devices/system/cpu/cpu0/cpufreq/scaling_governor")
+  HW[epp]=$(readf "$SYS/devices/system/cpu/cpu0/cpufreq/energy_performance_preference")
+  HW[pstate_status]=$(readf "$SYS/devices/system/cpu/amd_pstate/status")
+  [[ -z ${HW[pstate_status]} ]] && HW[pstate_status]=$(readf "$SYS/devices/system/cpu/intel_pstate/status")
+  HW[ram_kb]=$(awk '/^MemTotal:/ { print $2; exit }' "$PROC/meminfo" 2>/dev/null)
+  : "${HW[ram_kb]:=0}"
+  # laptop: a system battery (not a mouse or keyboard) or a portable chassis type
+  HW[battery]=0 HW[ac]=0
+  for p in "$SYS"/class/power_supply/*; do
+    [[ -d $p ]] || continue
+    t=$(readf "$p/type")
+    scope=$(readf "$p/scope")
+    [[ $scope == Device ]] && continue
+    case $t in
+      Battery) HW[battery]=1 ;;
+      Mains | USB*) HW[ac]=1 ;;
+    esac
+  done
+  chassis=$(readf "$SYS/class/dmi/id/chassis_type")
+  HW[chassis]=${chassis:-?}
+  HW[laptop]=0
+  case $chassis in 8 | 9 | 10 | 11 | 14 | 30 | 31 | 32) HW[laptop]=1 ;; esac
+  [[ ${HW[battery]} == 1 ]] && HW[laptop]=1
+  HW[dmi]="$(readf "$SYS/class/dmi/id/sys_vendor") $(readf "$SYS/class/dmi/id/product_name")"
+  # GPUs: PCI display controllers (class 0x03xxxx)
+  HW[gpu_nvidia]=0 HW[gpu_amd]=0 HW[gpu_intel]=0
+  for d in "$SYS"/bus/pci/devices/*; do
+    [[ -r $d/class && -r $d/vendor ]] || continue
+    cls=$(readf "$d/class")
+    [[ $cls == 0x03* ]] || continue
+    ven=$(readf "$d/vendor")
+    case $ven in
+      0x10de) HW[gpu_nvidia]=1 ;;
+      0x1002) HW[gpu_amd]=1 ;;
+      0x8086) HW[gpu_intel]=1 ;;
+    esac
+  done
+  # Bluetooth: an hci device, a bluetooth rfkill switch, or a USB wireless-controller interface (e0/01/01)
+  HW[bluetooth]=0
+  for p in "$SYS"/class/bluetooth/hci*; do [[ -e $p ]] && HW[bluetooth]=1; done
+  for p in "$SYS"/class/rfkill/rfkill*; do [[ $(readf "$p/type") == bluetooth ]] && HW[bluetooth]=1; done
+  for p in "$SYS"/bus/usb/devices/*:*; do
+    [[ $(readf "$p/bInterfaceClass") == e0 && $(readf "$p/bInterfaceSubClass") == 01 ]] && HW[bluetooth]=1
+  done
+  # WWAN modem: wwan class device, ww* net interface, cdc-wdm node, or a bound modem USB driver
+  HW[wwan]=0
+  for p in "$SYS"/class/wwan/* "$SYS"/class/net/ww* "$R"/dev/cdc-wdm*; do [[ -e $p ]] && HW[wwan]=1; done
+  for d in qmi_wwan cdc_mbim option qcserial sierra huawei_cdc_ncm; do
+    for p in "$SYS/bus/usb/drivers/$d"/*:*; do [[ -e $p ]] && HW[wwan]=1; done
+  done
+  # Printer: USB printer-class interface or an lp node
+  HW[printer]=0
+  for p in "$SYS"/bus/usb/devices/*:*; do [[ $(readf "$p/bInterfaceClass") == 07 ]] && HW[printer]=1; done
+  for p in "$SYS"/class/usbmisc/lp* "$R"/dev/usb/lp*; do [[ -e $p ]] && HW[printer]=1; done
+  HW[sched_ext]=0
+  [[ -d $SYS/kernel/sched_ext ]] && HW[sched_ext]=1
+  HW[sched_ext_state]=$(readf "$SYS/kernel/sched_ext/state")
+  HW[multilib]=0
+  grep -qE '^\[multilib\]' "$R/etc/pacman.conf" 2>/dev/null && HW[multilib]=1
+}
+
+# Installed users: UID 1000..59999 with a real shell and an existing home. "name:uid:gid:home"
+list_users() {
+  local n u g h
+  awk -F: '$3>=1000 && $3<60000 && $7 !~ /(nologin|false)$/ && $6!="" { print $1 ":" $3 ":" $4 ":" $6 }' "$R/etc/passwd" 2>/dev/null |
+    while IFS=: read -r n u g h; do
+      [[ -d $R$h ]] && printf '%s:%s:%s:%s\n' "$n" "$u" "$g" "$h"
+    done
+}
+
+print_hw() {
+  local n u g h
+  say "Hardware detected:"
+  say "  machine      : ${HW[dmi]:-?} (chassis ${HW[chassis]}), virt=${HW[virt]}"
+  say "  form factor  : $([[ ${HW[laptop]} == 1 ]] && echo laptop || echo desktop) (battery=${HW[battery]}, ac-adapter=${HW[ac]})"
+  say "  cpu          : ${HW[cpu_model]:-?} x${HW[cpus]} (${HW[cpu_vendor]:-?}), cpufreq=${HW[cpu_driver]:-none} governor=${HW[cpu_governor]:-?} status=${HW[pstate_status]:-n/a} epp=${HW[epp]:-n/a}"
+  say "  ram          : $((HW[ram_kb] / 1024)) MiB"
+  say "  gpu          : nvidia=${HW[gpu_nvidia]} amd=${HW[gpu_amd]} intel=${HW[gpu_intel]}"
+  say "  bluetooth=${HW[bluetooth]} wwan=${HW[wwan]} printer=${HW[printer]} sched_ext=${HW[sched_ext]}(${HW[sched_ext_state]:-n/a}) multilib=${HW[multilib]}"
+  while IFS=: read -r n u g h; do say "  user         : $n (uid $u, $h)"; done < <(list_users)
+}
+
+# ---------------------------------------------------------------- steps
+# 1. power profile + EPP
+PLAN_PROFILE=""
+profiles_offered() { powerprofilesctl list 2>/dev/null | grep -oE '(performance|balanced|power-saver):' | tr -d ':' | tr '\n' ' '; }
+
+step_power() {
+  local avail=""
+  if ! command -v powerprofilesctl >/dev/null; then
+    log "power: power-profiles-daemon not installed, skipped"
+    return 0
+  fi
+  if [[ ${HW[virt]} != none ]]; then
+    log "power: virtual machine (${HW[virt]}), the host owns power management, skipped"
+    return 0
+  fi
+  avail=$(profiles_offered)
+  if [[ -z $avail && $DRY == 0 ]]; then
+    for _ in 1 2 3 4 5; do # the daemon may still be starting
+      sleep 2
+      avail=$(profiles_offered)
+      [[ -n $avail ]] && break
+    done
+  fi
+  log "power: profiles offered by the daemon: ${avail:-none}"
+  if [[ ${HW[laptop]} == 1 && ${HW[ac]} == 1 ]]; then
+    ac_online
+    case $? in
+      0) PLAN_PROFILE=performance ;;
+      *) PLAN_PROFILE=balanced ;;
+    esac
+    log "power: laptop with an AC adapter: performance on AC, balanced on battery (now: $PLAN_PROFILE)"
+    [[ -e $AUTO_MARK ]] || act "enable the AC/battery profile switch (udev rule -> laden-power-profile.service)" \
+      put_file "$AUTO_MARK" ""
+    act "apply the profile for the current power source" "$R/usr/lib/laden/laden-power-profile"
+  elif [[ ${HW[laptop]} == 1 ]]; then
+    PLAN_PROFILE=balanced
+    log "power: laptop without AC adapter information: balanced, no switch"
+    act "remove the AC/battery switch marker" rm -f "$AUTO_MARK"
+    act "set power profile balanced" powerprofilesctl set balanced
+  else
+    PLAN_PROFILE=performance
+    log "power: desktop: performance"
+    act "remove the AC/battery switch marker" rm -f "$AUTO_MARK"
+    if [[ " $avail" == *" performance "* ]] || [[ -z $avail && $DRY == 1 ]]; then
+      act "set power profile performance" powerprofilesctl set performance
+    else
+      log "power: 'performance' is not offered on this machine, leaving the daemon default"
+      PLAN_PROFILE=""
+    fi
+  fi
+  step_epp
+}
+
+# EPP must match the active profile on amd-pstate-epp and intel_pstate (active mode).
+step_epp() {
+  local drv=${HW[cpu_driver]} prof want cur f n=0 avail
+  case $drv in
+    amd-pstate-epp | intel_pstate) ;;
+    amd-pstate)
+      log "power: amd-pstate runs in passive mode (no EPP), the daemon uses governors. 'amd_pstate=active' on the kernel command line would enable EPP (not changed here)"
+      return 0
+      ;;
+    "")
+      log "power: no cpufreq driver visible, EPP check skipped"
+      return 0
+      ;;
+    *)
+      log "power: cpufreq driver $drv has no EPP, the daemon uses governors"
+      return 0
+      ;;
+  esac
+  if [[ ${HW[pstate_status]} == passive ]]; then
+    log "power: $drv is passive, no EPP"
+    return 0
+  fi
+  if [[ ! -e $SYS/devices/system/cpu/cpu0/cpufreq/energy_performance_preference ]]; then
+    log "power: $drv exposes no energy_performance_preference"
+    return 0
+  fi
+  if ((DRY)) || [[ -n $PLAN_PROFILE ]]; then prof=$PLAN_PROFILE; fi
+  [[ -z ${prof:-} ]] && prof=$(powerprofilesctl get 2>/dev/null)
+  case $prof in
+    performance) want=performance ;;
+    balanced) want=balance_performance ;;
+    power-saver) want=power ;;
+    *)
+      log "power: unknown active profile '${prof:-}', EPP left alone"
+      return 0
+      ;;
+  esac
+  cur=$(readf "$SYS/devices/system/cpu/cpu0/cpufreq/energy_performance_preference")
+  if [[ $cur == "$want" ]]; then
+    log "power: EPP is $cur ($drv, profile $prof): matches"
+    return 0
+  fi
+  avail=$(readf "$SYS/devices/system/cpu/cpu0/cpufreq/energy_performance_available_preferences")
+  if [[ -n $avail && " $avail " != *" $want "* ]]; then
+    log "power: EPP $want not offered here ($avail), left at $cur"
+    return 0
+  fi
+  if [[ ${HW[cpu_governor]} == performance ]]; then
+    log "power: governor is 'performance', EPP is fixed by the kernel ($cur)"
+    return 0
+  fi
+  if ((DRY)); then
+    say "  [dry-run] would set EPP $cur -> $want on all CPUs (profile $prof)"
+    return 0
+  fi
+  log "do: set EPP $want on all CPUs (was $cur, profile $prof)"
+  for f in "$SYS"/devices/system/cpu/cpu[0-9]*/cpufreq/energy_performance_preference; do
+    [[ -w $f ]] || continue
+    if printf '%s' "$want" >"$f" 2>/dev/null; then n=$((n + 1)); fi
+  done
+  log "power: EPP written on $n CPUs"
+}
+
+# 2. sched-ext: scx_loader (D-Bus; what the Laden Scheduler app drives) with scx_lavd in Gaming mode
+step_sched() {
+  local cfg=$R/etc/scx_loader/config.toml mark='# laden-firstboot-tune' want
+  if ! command -v scx_loader >/dev/null || ! unit_exists scx_loader.service; then
+    log "sched: scx-tools (scx_loader) not installed, skipped (nothing is installed at first boot)"
+    return 0
+  fi
+  if ! command -v scx_lavd >/dev/null; then
+    log "sched: scx_lavd (scx-scheds) not installed, skipped"
+    return 0
+  fi
+  if [[ ${HW[sched_ext]} == 0 ]]; then
+    log "sched: the running kernel has no sched_ext, skipped"
+    return 0
+  fi
+  if [[ ${HW[virt]} != none ]]; then
+    log "sched: virtual machine (${HW[virt]}), no sched_ext scheduler started, skipped"
+    return 0
+  fi
+  if [[ -e $cfg ]] && ! grep -q "^$mark" "$cfg"; then
+    log "sched: $cfg was written by someone else (Laden Scheduler app or you), left as is"
+  else
+    want=$(printf '%s: managed by laden-tune. Remove this line to stop laden-tune from touching the file.\n# scx_lavd in gaming/performance mode. Change it live with the Laden Scheduler app or scxctl.\ndefault_sched = "scx_lavd"\ndefault_mode = "Gaming"\n' "$mark")
+    if [[ -e $cfg && $(<"$cfg") == "$want" ]]; then
+      ((DRY)) && say "  [ok] $cfg already set"
+    else
+      act "write $cfg (scx_lavd, Gaming)" put_file "$cfg" "$want"
+    fi
+  fi
+  # scx.service and scx_loader would fight over the scheduler: the loader replaces it
+  if unit_exists scx.service && { svc_enabled scx.service || svc_active scx.service; }; then
+    act "disable scx.service (replaced by scx_loader)" systemctl disable --now scx.service
+  fi
+  if ! svc_enabled scx_loader.service; then
+    if [[ ${HW[sched_ext_state]} == enabled || ${HW[sched_ext_state]} == enabling ]]; then
+      act "enable scx_loader.service (a scheduler is already running, not starting now)" systemctl enable scx_loader.service
+    else
+      act "enable and start scx_loader.service" systemctl enable --now --no-block scx_loader.service
+    fi
+  elif ((DRY)); then
+    say "  [ok] scx_loader.service already enabled"
+  fi
+}
+
+# 3. ananicy-cpp
+step_ananicy() {
+  if ! unit_exists ananicy-cpp.service; then
+    log "ananicy: ananicy-cpp not installed, skipped"
+    return 0
+  fi
+  [[ -d $R/etc/ananicy.d/00-default ]] || log "WARN ananicy: laden-ananicy-rules not installed (no /etc/ananicy.d/00-default)"
+  if ! svc_enabled ananicy-cpp.service; then
+    act "enable and start ananicy-cpp.service" systemctl enable --now --no-block ananicy-cpp.service
+  elif ((DRY)); then
+    say "  [ok] ananicy-cpp.service already enabled"
+  fi
+}
+
+# 4. gamemode: user service, lib32, flatpak D-Bus access
+GM_BUS=com.feralinteractive.GameMode
+GM_APPS=(org.prismlauncher.PrismLauncher org.vinegarhq.Sober)
+step_gamemode() {
+  local app n u g h ov found=0
+  if [[ ! -e $R/usr/lib/systemd/user/gamemoded.service ]]; then
+    log "gamemode: gamemode not installed, skipped"
+    return 0
+  fi
+  if systemctl --global is-enabled --quiet gamemoded.service 2>/dev/null; then
+    ((DRY)) && say "  [ok] gamemoded.service user service already enabled"
+  else
+    act "enable the gamemoded user service (systemctl --global: the installed user and any later user)" systemctl --global enable gamemoded.service
+  fi
+  if [[ ${HW[multilib]} == 1 ]]; then
+    if ls "$R"/usr/lib32/libgamemode.so* >/dev/null 2>&1; then
+      ((DRY)) && say "  [ok] lib32-gamemode present"
+    else
+      log "WARN gamemode: multilib is on but lib32-gamemode is missing. Not installing at first boot (offline); it belongs in the ISO"
+    fi
+  fi
+  if ! command -v flatpak >/dev/null; then
+    log "gamemode: flatpak not installed, no flatpak overrides"
+    return 0
+  fi
+  # overrides only for apps that are installed (system-wide or per user); no global override on purpose
+  for app in "${GM_APPS[@]}"; do
+    if [[ -d $R/var/lib/flatpak/app/$app ]]; then
+      found=1
+      if grep -qs "$GM_BUS=talk" "$R/var/lib/flatpak/overrides/$app"; then
+        ((DRY)) && say "  [ok] flatpak $app (system) already talks to $GM_BUS"
+      else
+        act "flatpak override --system $app --talk-name=$GM_BUS" flatpak override --system "--talk-name=$GM_BUS" "$app"
+      fi
+    fi
+    while IFS=: read -r n u g h; do
+      [[ -d $R$h/.local/share/flatpak/app/$app ]] || continue
+      found=1
+      ov=$R$h/.local/share/flatpak/overrides/$app
+      if grep -qs "$GM_BUS=talk" "$ov"; then
+        ((DRY)) && say "  [ok] flatpak $app ($n) already talks to $GM_BUS"
+      else
+        act "flatpak override --user $app --talk-name=$GM_BUS (as $n)" runuser -u "$n" -- env HOME="$R$h" flatpak override --user "--talk-name=$GM_BUS" "$app"
+      fi
+    done < <(list_users)
+  done
+  ((found)) || log "gamemode: Prism Launcher and Sober flatpaks are not installed, no flatpak override"
+}
+
+# 5. NVIDIA kernel command line (Limine) only when an NVIDIA GPU is present
+nv_edit() { # FILE want(1|0) kind(limine|plain) -> new content on stdout
+  local f=$1 want=$2 kind=$3 t
+  if [[ $want == 0 ]]; then
+    sed -E 's/[[:space:]]*nvidia-drm\.(modeset|fbdev)=1//g' "$f"
+  elif [[ $kind == limine ]]; then
+    awk -v a="${NV_ARGS[0]}" -v b="${NV_ARGS[1]}" '
+      !done && /^KERNEL_CMDLINE\[default\]/ && /"[[:space:]]*$/ {
+        sub(/"[[:space:]]*$/, ""); if (index($0, a) == 0) $0 = $0 " " a; if (index($0, b) == 0) $0 = $0 " " b; $0 = $0 "\""; done=1 }
+      { print }' "$f"
+  else
+    t=$(tr -d '\n' <"$f" | sed -E 's/[[:space:]]+$//')
+    [[ $t == *"${NV_ARGS[0]}"* ]] || t="$t ${NV_ARGS[0]}"
+    [[ $t == *"${NV_ARGS[1]}"* ]] || t="$t ${NV_ARGS[1]}"
+    printf '%s\n' "$t"
+  fi
+}
+
+step_cmdline() {
+  local want=0 spec f kind tmp changed=0 conf="" c bak files=()
+  [[ ${HW[gpu_nvidia]} == 1 ]] && want=1
+  log "cmdline: NVIDIA GPU: $([[ $want == 1 ]] && echo present || echo none): ${NV_ARGS[*]} must be $([[ $want == 1 ]] && echo present || echo absent)"
+  bak=$STATE_DIR/backup-$(date +%Y%m%d-%H%M%S)
+  for spec in "$R/etc/default/limine:limine" "$R/etc/kernel/cmdline:plain"; do
+    f=${spec%:*}
+    kind=${spec##*:}
+    if [[ ! -f $f ]]; then
+      log "cmdline: $f not present, skipped"
+      continue
+    fi
+    tmp=$(mktemp) || continue
+    nv_edit "$f" "$want" "$kind" >"$tmp"
+    if cmp -s "$f" "$tmp"; then
+      ((DRY)) && say "  [ok] $f already correct"
+      rm -f "$tmp"
+      continue
+    fi
+    if ((DRY)); then
+      say "  [dry-run] would edit $f:"
+      diff "$f" "$tmp" | sed 's/^/      /' || true
+      rm -f "$tmp"
+      changed=1
+      continue
+    fi
+    if ! { mkdir -p "$bak" && cp -p "$f" "$bak/$(basename "$f")"; }; then
+      log "WARN: cannot back up $f, not touching it"
+      FAILS+=("backup $f")
+      rm -f "$tmp"
+      continue
+    fi
+    log "do: edit $f (backup in $bak)"
+    if cat "$tmp" >"$f.laden-tune.new" && chmod --reference="$f" "$f.laden-tune.new" && mv "$f.laden-tune.new" "$f"; then
+      files+=("$f")
+      changed=1
+    else
+      log "WARN: could not write $f"
+      FAILS+=("write $f")
+      rm -f "$f.laden-tune.new"
+    fi
+    rm -f "$tmp"
+  done
+  ((changed)) || return 0
+  for c in "$R/boot/limine.conf" "$R/boot/limine/limine.conf" "$R/boot/EFI/limine/limine.conf"; do
+    [[ -f $c ]] && conf=$c && break
+  done
+  if [[ -z $conf ]]; then
+    log "cmdline: no limine.conf under /boot (not a Limine install): files edited, no boot entries to regenerate"
+    return 0
+  fi
+  if ! command -v limine-update >/dev/null; then
+    log "cmdline: limine-update not found, the new command line applies at the next kernel update"
+    return 0
+  fi
+  if ((DRY)); then
+    say "  [dry-run] would run limine-update to regenerate $conf (restores the old files if it fails)"
+    return 0
+  fi
+  cp -p "$conf" "$bak/limine.conf" 2>/dev/null || true
+  if run timeout 900 limine-update && grep -qE 'linux-laden|linux-lts' "$conf"; then
+    log "cmdline: boot entries regenerated"
+  else
+    log "WARN: limine-update failed or left no kernel entry: restoring the previous files and boot entries"
+    FAILS+=("limine-update")
+    for f in "${files[@]}"; do cp -p "$bak/$(basename "$f")" "$f"; done
+    [[ -f $bak/limine.conf ]] && cp -p "$bak/limine.conf" "$conf"
+    run timeout 900 limine-update || log "WARN: limine-update after the restore failed too; limine.conf restored from backup"
+  fi
+}
+
+# 6. sysctl: swappiness 150, vfs_cache_pressure 50 (laden-settings carries them; this is the safety net)
+step_sysctl() {
+  local kv k want cur drop=$R/etc/sysctl.d/71-laden-tune.conf miss=0
+  for kv in vm.swappiness:150 vm.vfs_cache_pressure:50; do
+    want=${kv#*:}
+    k=${kv%:*}
+    cur=$(sysctl -n "$k" 2>/dev/null || echo "?")
+    if [[ $cur == "$want" ]]; then
+      ((DRY)) && say "  [ok] $k = $cur"
+    else
+      log "sysctl: $k is $cur, wanted $want"
+      miss=1
+    fi
+  done
+  ((miss)) || return 0
+  act "write $drop (swappiness 150, vfs_cache_pressure 50)" put_file "$drop" "$(printf '# Laden OS defaults (written by laden-tune). Swappiness 150 needs zram, which laden-settings provides.\nvm.swappiness = 150\nvm.vfs_cache_pressure = 50')"
+  act "apply the sysctl values now" sysctl -w vm.swappiness=150 vm.vfs_cache_pressure=50
+}
+
+# 7. KDE for each user and /etc/skel: Baloo off, snappier animations, heavy effects off
+kde_apply() { # OWNER HOME
+  local o=$1 h=$2 e
+  ini_set "$o" "$h/.config/baloofilerc" "Basic Settings" "Indexing-Enabled" "false"
+  ini_set "$o" "$h/.config/kdeglobals" "KDE" "AnimationDurationFactor" "0.5"
+  for e in "${KDE_EFFECTS_OFF[@]}"; do
+    ini_set "$o" "$h/.config/kwinrc" "Plugins" "${e}Enabled" "false"
+  done
+}
+step_kde() {
+  local n u g h
+  log "kde: Baloo off, AnimationDurationFactor 0.5, effects off: ${KDE_EFFECTS_OFF[*]} (panel and menu layout untouched)"
+  kde_apply "" "$R/etc/skel"
+  while IFS=: read -r n u g h; do
+    kde_apply "$n" "$R$h"
+  done < <(list_users)
+}
+
+# 8. services that need hardware
+svc_off() { # UNIT...: disable and stop units that exist and are on; remember them so --rerun can undo
+  local u any=0
+  for u in "$@"; do
+    unit_exists "$u" || continue
+    if svc_enabled "$u" || svc_active "$u"; then
+      any=1
+      if act "disable and stop $u" systemctl disable --now "$u" && ((DRY == 0)); then
+        grep -qx "$u" "$STATE_DIR/disabled" 2>/dev/null || printf '%s\n' "$u" >>"$STATE_DIR/disabled"
+      fi
+    fi
+  done
+  if ((any == 0 && DRY)); then say "  [ok] $* already off or not installed"; fi
+  return 0
+}
+svc_restore() { # UNIT...: switch back on what an earlier run switched off, now that the hardware is there
+  local u
+  for u in "$@"; do
+    grep -qx "$u" "$STATE_DIR/disabled" 2>/dev/null || continue
+    if ((DRY)); then
+      say "  [dry-run] would re-enable $u (the hardware is present now; laden-tune had switched it off)"
+    elif act "re-enable $u (hardware is present now)" systemctl enable --now --no-block "$u"; then
+      sed -i "\|^$u\$|d" "$STATE_DIR/disabled"
+    fi
+  done
+}
+step_services() {
+  if [[ ${HW[wwan]} == 1 ]]; then
+    log "services: WWAN modem found, ModemManager left alone"
+    svc_restore ModemManager.service
+  else
+    log "services: no WWAN modem, ModemManager off"
+    svc_off ModemManager.service
+  fi
+  if [[ ${HW[bluetooth]} == 1 ]]; then
+    log "services: Bluetooth adapter found, bluetooth left alone"
+    svc_restore bluetooth.service
+  else
+    log "services: no Bluetooth adapter, bluetooth off (later dongle: sudo systemctl enable --now bluetooth, or laden-tune --rerun --only services)"
+    svc_off bluetooth.service
+  fi
+  if [[ ${HW[printer]} == 1 ]]; then
+    log "services: printer hardware found, CUPS left alone"
+    svc_restore cups.socket cups.path cups.service cups-browsed.service
+  else
+    log "services: no printer hardware, CUPS off (network printer: sudo systemctl enable --now cups.socket)"
+    svc_off cups-browsed.service cups.path cups.socket cups.service
+  fi
+}
+
+# 9. Prism Launcher memory, only when its config already exists
+step_prism() {
+  local ram_mb=$((HW[ram_kb] / 1024)) max cfg n u g h found=0 cur_min p
+  if ((ram_mb >= 11264)); then
+    max=4096
+  else
+    max=$((ram_mb * 4096 / 11264 / 256 * 256))
+    ((max < 1024)) && max=1024
+  fi
+  while IFS=: read -r n u g h; do
+    for p in ".local/share/PrismLauncher/prismlauncher.cfg" ".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher/prismlauncher.cfg"; do
+      cfg=$R$h/$p
+      [[ -f $cfg ]] || continue
+      found=1
+      if pgrep -u "$u" -x prismlauncher >/dev/null 2>&1; then
+        log "prism: Prism Launcher is running for $n and would overwrite $cfg on exit: close it, then laden-tune --rerun --only prism"
+        continue
+      fi
+      log "prism: $cfg: MaxMemAlloc=$max MiB ($ram_mb MiB RAM)"
+      ini_set "$n" "$cfg" General MaxMemAlloc "$max"
+      cur_min=$(ini_get "$cfg" General MinMemAlloc 2>/dev/null || true)
+      if [[ $cur_min =~ ^[0-9]+$ ]] && ((cur_min > max)); then
+        ini_set "$n" "$cfg" General MinMemAlloc "$max"
+      fi
+    done
+  done < <(list_users)
+  ((found)) || log "prism: no Prism Launcher config yet, nothing to do (laden-tune --rerun --only prism after first use)"
+}
+
+# ---------------------------------------------------------------- driver
+usage() { sed -n '/^# laden-tune:/,/^set -uo/p' "$SELF" | grep '^#' | sed 's/^# \{0,1\}//'; }
+
+while (($#)); do
+  case $1 in
+    --dry-run | -n) DRY=1 ;;
+    --rerun) RERUN=1 ;;
+    --status) STATUS=1 ;;
+    --only)
+      shift
+      ONLY=${1:-}
+      ;;
+    --only=*) ONLY=${1#--only=} ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *) die "unknown option $1 (see --help)" ;;
+  esac
+  shift
+done
+for s in ${ONLY//,/ }; do
+  [[ " ${ALL_STEPS[*]} " == *" $s "* ]] || die "unknown step '$s' (steps: ${ALL_STEPS[*]})"
+done
+
+if ((STATUS)); then
+  if [[ -e $STAMP ]]; then
+    say "stamp: $STAMP"
+    cat "$STAMP"
+  else
+    say "not done yet (no $STAMP)"
+  fi
+  if [[ -f $LOG ]]; then
+    say "--- last log lines ($LOG)"
+    tail -n 25 "$LOG"
+  fi
+  exit 0
+fi
+
+if ((DRY == 0)); then
+  if [[ -z $R && $EUID -ne 0 ]]; then die "run as root (sudo laden-tune), or use --dry-run"; fi
+  mkdir -p "$(dirname "$LOG")" "$STATE_DIR" || die "cannot create the state directories"
+  LOG_READY=1
+fi
+
+detect_live
+if [[ ${HW[live]} == 1 && $DRY == 0 ]]; then
+  say "laden-tune: this is the live ISO session. Tuning only runs on an installed system. Nothing done."
+  exit 0
+fi
+if ((DRY == 0 && RERUN == 0)) && [[ -e $STAMP ]]; then
+  say "laden-tune: already done ($STAMP). Use --rerun to run it again."
+  exit 0
+fi
+if ((DRY == 0 && RERUN == 0)); then
+  tries=$(cat "$STATE_DIR/tries" 2>/dev/null || echo 0)
+  [[ $tries =~ ^[0-9]+$ ]] || tries=0
+  tries=$((tries + 1))
+  printf '%s\n' "$tries" >"$STATE_DIR/tries"
+fi
+
+if ((DRY)); then say "laden-tune --dry-run: nothing will be changed"; fi
+log "start (mode: $(mode_name), live=${HW[live]})"
+detect_hw
+if ((DRY)); then
+  print_hw
+else
+  log "hardware: ${HW[dmi]} chassis=${HW[chassis]} laptop=${HW[laptop]} virt=${HW[virt]} cpu='${HW[cpu_model]}' cpufreq=${HW[cpu_driver]:-none} ram=$((HW[ram_kb] / 1024))MiB nvidia=${HW[gpu_nvidia]} bluetooth=${HW[bluetooth]} wwan=${HW[wwan]} printer=${HW[printer]}"
+fi
+
+for s in "${ALL_STEPS[@]}"; do
+  want_step "$s" || continue
+  ((DRY)) && say "== $s"
+  case $s in
+    power) step_power ;;
+    sched) step_sched ;;
+    ananicy) step_ananicy ;;
+    gamemode) step_gamemode ;;
+    cmdline) step_cmdline ;;
+    sysctl) step_sysctl ;;
+    kde) step_kde ;;
+    services) step_services ;;
+    prism) step_prism ;;
+  esac
+done
+
+if ((DRY)); then
+  say "laden-tune --dry-run: done, nothing was changed."
+  exit 0
+fi
+
+if ((${#FAILS[@]} == 0)); then
+  log "all steps finished without errors"
+else
+  log "WARN: ${#FAILS[@]} problem(s): ${FAILS[*]}"
+fi
+
+# Stamp and disable the unit. A first boot with errors is retried on the next boot, up to MAX_TRIES times.
+if [[ -z $ONLY ]]; then
+  if ((${#FAILS[@]} == 0 || RERUN || tries >= MAX_TRIES)); then
+    {
+      echo "done=$(date -Is)"
+      echo "version=1"
+      echo "problems=${#FAILS[@]}"
+      echo "mode=$(mode_name)"
+    } >"$STAMP"
+    systemctl disable "$UNIT" >/dev/null 2>&1 || true
+    log "stamp written ($STAMP), $UNIT disabled"
+  else
+    log "not stamping: will retry on the next boot (try $tries of $MAX_TRIES)"
+  fi
+fi
+exit 0

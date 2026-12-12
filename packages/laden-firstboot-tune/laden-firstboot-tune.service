@@ -1,0 +1,19 @@
+[Unit]
+Description=Laden OS first-boot performance tuning (runs once)
+Documentation=file:/usr/share/doc/laden-firstboot-tune/README.md
+# Only on an installed system, once. Never in the live ISO session (archiso).
+ConditionPathExists=!/var/lib/laden/firstboot-tune.done
+ConditionPathExists=!/run/archiso
+ConditionKernelCommandLine=!archisobasedir
+After=local-fs.target dbus.service systemd-udevd.service power-profiles-daemon.service
+Before=display-manager.service multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/laden-tune
+SyslogIdentifier=laden-tune
+Nice=5
+TimeoutStartSec=1500
+
+[Install]
+WantedBy=multi-user.target

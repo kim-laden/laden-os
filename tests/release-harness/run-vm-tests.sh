@@ -119,4 +119,6 @@ $V click 1206 16; sleep 2; shot installed-desk-x
 $V key alt-t; sleep 6; shot installed-alt-t
 $V key alt-q; sleep 8; shot installed-alt-q
 stop_vm
+# laden-tune ran on that first boot: read its stamp and log from the live ISO on the same disk
+if [[ ${FIRSTBOOT_TUNE_CHECK:-1} == 1 ]]; then bash "$HERE/check-firstboot-tune.sh" "$OUT" "$FW" "$ISO" || true; fi
 log "done"

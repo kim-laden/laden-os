@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# laden-power-profile: performance on AC, balanced on battery (power-profiles-daemon).
+# Started by udev (61-laden-power-profile.rules) when a mains/USB-C supply changes, and by
+# laden-tune on the first boot. It only runs when laden-tune enabled it for a laptop
+# (/etc/laden/tune/power-auto exists, see laden-power-profile.service).
+#
+# Override in /etc/laden/firstboot-tune.conf:  AC_PROFILE=performance  BATTERY_PROFILE=balanced
+# (power-saver is also valid)
+set -uo pipefail
+SYS=${LADEN_TUNE_SYS:-/sys}
+RUN=${LADEN_TUNE_RUN:-/run}
+AC_PROFILE=performance
+BATTERY_PROFILE=balanced
+# shellcheck disable=SC1090,SC1091
+[[ -r ${LADEN_TUNE_CONF:-/etc/laden/firstboot-tune.conf} ]] && . "${LADEN_TUNE_CONF:-/etc/laden/firstboot-tune.conf}"
+
+# While Laden game mode is on (laden-perf-on set performance), do not touch the profile.
+[[ -d $RUN/laden-perf ]] && exit 0
+
+state=""
+for p in "$SYS"/class/power_supply/*; do
+  [[ -d $p && -r $p/type && -r $p/online ]] || continue
+  [[ $(<"$p/type") == Mains || $(<"$p/type") == USB* ]] || continue
+  [[ -r $p/scope && $(<"$p/scope") == Device ]] && continue
+  state=0
+  if [[ $(<"$p/online") == 1 ]]; then
+    state=1
+    break
+  fi
+done
+[[ -z $state ]] && exit 0 # no supply information: leave the profile alone
+
+if [[ $state == 1 ]]; then want=$AC_PROFILE; else want=$BATTERY_PROFILE; fi
+command -v powerprofilesctl >/dev/null || exit 0
+offered=$(powerprofilesctl list 2>/dev/null | grep -oE '(performance|balanced|power-saver):' | tr -d ':' | tr '\n' ' ')
+[[ " $offered" == *" $want "* ]] || want=balanced
+[[ -n $offered ]] || exit 0
+[[ $(powerprofilesctl get 2>/dev/null) == "$want" ]] && exit 0
+exec powerprofilesctl set "$want"
