@@ -23,32 +23,47 @@ vsh() { $V sh "$1" "${2:-120}"; }
 
 log "boot $FW live: $ISO"
 start_vm live "$ISO"
-# GENERIC=1 (e.g. with LADEN_VM_CPU=Nehalem): pick "older PCs without AVX2" (4th entry)
-if [[ ${GENERIC:-0} == 1 ]]; then
-  if [[ $FW == uefi ]]; then $V wait 'BdsDxe: starting' 120 >/dev/null; sleep 3; else $V wait 'Automatic boot in' 120 >/dev/null; sleep 1; fi
-  $V key down; $V key down; $V key down; sleep 1; shot boot-menu-generic; $V key ret
-fi
+# Menu order: live, Install, safe/persistent, persistent/safe, generic live, generic Install, generic persistent.
+# GENERIC=1 (e.g. with LADEN_VM_CPU=Nehalem): "older PCs without AVX2" live (5th entry).
+# INSTALL_ENTRY=1: the "Install Laden OS" entry (2nd; with GENERIC=1 the generic one, 6th).
+n=0; [[ ${GENERIC:-0} == 1 ]] && n=4; [[ ${INSTALL_ENTRY:-0} == 1 ]] && n=$((n + 1))
+if [[ $FW == uefi ]]; then $V wait 'BdsDxe: starting' 120 >/dev/null; sleep 3; else $V wait 'Automatic boot in' 120 >/dev/null; sleep 1; fi
+sleep 1; shot boot-menu
+for ((i = 0; i < n; i++)); do $V key down; done
+sleep 1; shot boot-menu-selected; $V key ret
 $V wait 'login:' 300 >/dev/null
 sleep 45
 shot live-desktop
 B=$(base64 -w0 "$HERE/checks.sh")
 vsh "echo $B | base64 -d > /tmp/checks.sh; bash /tmp/checks.sh live" 300 | grep -E '^(PASS|FAIL|INFO|os-release)' | tee "$OUT/checks-live.txt"
+if [[ ${INSTALL_ENTRY:-0} == 1 ]]; then
+  # "Install Laden OS" entry: installer opens by itself, full screen; no persistent unlock
+  ok=0; for _ in $(seq 24); do vsh "pgrep -x calamares" 10 | grep -q '^[0-9]' && { ok=1; break; }; sleep 5; done
+  sleep 10; shot installer-autostart
+  vsh "grep -o 'laden.install=1' /proc/cmdline; ls /dev/mapper | grep -c laden-persist; findmnt -no SOURCE /run/archiso/cowspace" 30 | tee "$OUT/install-entry.txt"
+  (( ok )) && grep -q 'laden.install=1' "$OUT/install-entry.txt" && echo "PASS install entry: installer started automatically" | tee -a "$OUT/checks-live.txt" || echo "FAIL install entry: installer not started" | tee -a "$OUT/checks-live.txt"
+  grep -q '^cowspace' "$OUT/install-entry.txt" && echo "PASS install entry: persistent storage not unlocked" | tee -a "$OUT/checks-live.txt" || echo "FAIL install entry: persistent storage state" | tee -a "$OUT/checks-live.txt"
+  US='u=$(id -u live); runuser -u live -- env XDG_RUNTIME_DIR=/run/user/$u DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$u/bus WAYLAND_DISPLAY=wayland-0'
+  for f in boot-menu boot-menu-selected; do tesseract "$OUT/$f.png" - 2>/dev/null > "$OUT/$f.ocr.txt"; done
+  grep -q 'Install Laden OS' "$OUT/boot-menu.ocr.txt" && echo "PASS boot menu shows Install Laden OS ($FW)" | tee -a "$OUT/checks-live.txt" || echo "FAIL boot menu: Install Laden OS not found by OCR ($FW)" | tee -a "$OUT/checks-live.txt"
+else
 $V key alt-t; sleep 6; shot live-alt-t
-vsh "ps -eo args | grep -E '^/usr/bin/wezterm-gui' | grep -v grep" 30 | tee "$OUT/alt-t-process.txt"
-vsh "pkill -f wezterm-gui; true" 20 >/dev/null; sleep 2
-$V key alt-q; sleep 8; shot live-alt-q
-vsh "ps -eo args | grep -E '^/usr/bin/wezterm-gui' | grep -v grep" 30 | tee "$OUT/alt-q-process.txt"
-vsh "pkill -f wezterm-gui; true" 20 >/dev/null; sleep 2
-$V click 18 16; sleep 3; $V click 73 285; sleep 2; shot live-menu-redteam; $V key esc
-# 1.0.4: default browser and X/Y/Z desktops in the live session (as the live user)
-US='u=$(id -u live); runuser -u live -- env XDG_RUNTIME_DIR=/run/user/$u DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$u/bus WAYLAND_DISPLAY=wayland-0'
-vsh "$US xdg-settings get default-web-browser; $US kreadconfig6 --file kdeglobals --group General --key BrowserApplication" 30 | tee "$OUT/browser-live.txt"
-vsh "$US qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.count; $US qdbus6 --literal org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.desktops" 30 | tee "$OUT/desktops-live.txt"
-$V click 1268 16; sleep 2; shot live-desk-z
-vsh "$US qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.current" 30 | tee "$OUT/desktop-after-click-z-live.txt"
-$V click 1206 16; sleep 2; shot live-desk-x
-vsh "$US qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.current" 30 | tee "$OUT/desktop-after-click-x-live.txt"
-vsh "$US xdg-mime query default x-scheme-handler/https; $US xdg-mime query default text/html" 30 | tee "$OUT/xdg-mime-live.txt"
+  vsh "ps -eo args | grep -E '^/usr/bin/wezterm-gui' | grep -v grep" 30 | tee "$OUT/alt-t-process.txt"
+  vsh "pkill -f wezterm-gui; true" 20 >/dev/null; sleep 2
+  $V key alt-q; sleep 8; shot live-alt-q
+  vsh "ps -eo args | grep -E '^/usr/bin/wezterm-gui' | grep -v grep" 30 | tee "$OUT/alt-q-process.txt"
+  vsh "pkill -f wezterm-gui; true" 20 >/dev/null; sleep 2
+  $V click 18 16; sleep 3; $V click 73 285; sleep 2; shot live-menu-redteam; $V key esc
+  # 1.0.4: default browser and X/Y/Z desktops in the live session (as the live user)
+  US='u=$(id -u live); runuser -u live -- env XDG_RUNTIME_DIR=/run/user/$u DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$u/bus WAYLAND_DISPLAY=wayland-0'
+  vsh "$US xdg-settings get default-web-browser; $US kreadconfig6 --file kdeglobals --group General --key BrowserApplication" 30 | tee "$OUT/browser-live.txt"
+  vsh "$US qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.count; $US qdbus6 --literal org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.desktops" 30 | tee "$OUT/desktops-live.txt"
+  $V click 1268 16; sleep 2; shot live-desk-z
+  vsh "$US qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.current" 30 | tee "$OUT/desktop-after-click-z-live.txt"
+  $V click 1206 16; sleep 2; shot live-desk-x
+  vsh "$US qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.current" 30 | tee "$OUT/desktop-after-click-x-live.txt"
+  vsh "$US xdg-mime query default x-scheme-handler/https; $US xdg-mime query default text/html" 30 | tee "$OUT/xdg-mime-live.txt"
+fi
 
 if [[ $INSTALL != install ]]; then stop_vm; log "done (live only)"; exit 0; fi
 
@@ -57,7 +72,8 @@ umask 077
 umask 022
 P=$(cat "$OUT/test-password")
 log "Calamares"
-$V click 57 75; sleep 1; $V key ret; sleep 25; shot inst-welcome
+if [[ ${INSTALL_ENTRY:-0} == 1 ]]; then shot inst-welcome
+else $V click 57 75; sleep 1; $V key ret; sleep 25; shot inst-welcome; fi
 for _ in 1 2 3 4 5; do $V click 1000 728; sleep 3; done
 shot inst-partitions
 $V click 334 180; sleep 4; shot inst-erase
@@ -82,7 +98,7 @@ sleep 20; shot inst-done
 vsh "cat /root/.cache/calamares/session.log" 60 >"$OUT/calamares-session.log" || true
 grep -E 'displaymanager|systemctl|WARNING|ERROR' "$OUT/calamares-session.log" | tail -20 | tee -a "$OUT/run.log" || true
 log "checks inside the installed disk"
-vsh "set -e; root=\$(lsblk -lnpo NAME,PARTLABEL /dev/vda | awk '\$2==\"LADEN_ROOT\"{print \$1}'); echo root=\$root; echo parttype=\$(sfdisk --part-type /dev/vda \${root##*vda} | tr A-Z a-z); mount -o subvol=@ \$root /mnt; cp /tmp/checks.sh /mnt/tmp/; cp -L /etc/resolv.conf /mnt/etc/resolv.conf 2>/dev/null || true; for fs in proc sys dev; do mount --rbind /\$fs /mnt/\$fs; done; chroot /mnt bash /tmp/checks.sh tester installed; umount -R /mnt/proc /mnt/sys /mnt/dev; rm -f /mnt/tmp/checks.sh; umount /mnt" 900 | grep -E '^(PASS|FAIL|INFO|os-release|root=|parttype=)' | tee "$OUT/checks-installed.txt"
+vsh "set -e; root=\$(lsblk -lnpo NAME,PARTLABEL /dev/vda | awk '\$2==\"LADEN_ROOT\"{print \$1}'); echo root=\$root; echo parttype=\$(sfdisk --part-type /dev/vda \${root##*vda} | tr A-Z a-z); if [[ \$(blkid -o value -s TYPE \$root) == btrfs ]]; then mount -o subvol=@ \$root /mnt; else mount \$root /mnt; fi; cp /tmp/checks.sh /mnt/tmp/; cp -L /etc/resolv.conf /mnt/etc/resolv.conf 2>/dev/null || true; for fs in proc sys dev; do mount --rbind /\$fs /mnt/\$fs; done; chroot /mnt bash /tmp/checks.sh tester installed; umount -R /mnt/proc /mnt/sys /mnt/dev; rm -f /mnt/tmp/checks.sh; umount /mnt" 900 | grep -E '^(PASS|FAIL|INFO|os-release|root=|parttype=)' | tee "$OUT/checks-installed.txt"
 grep -qi 'parttype=4f68bce3-e8cd-4db1-96e7-fbcaf984b709' "$OUT/checks-installed.txt" && echo "PASS root GPT type Linux root (x86-64)" | tee -a "$OUT/checks-installed.txt" || echo "FAIL root GPT type" | tee -a "$OUT/checks-installed.txt"
 vsh "systemctl poweroff" 10 >/dev/null 2>&1 || true
 for _ in $(seq 30); do pgrep -f "laden-vm-$(basename "$OUT") " >/dev/null || break; sleep 2; done

@@ -30,9 +30,11 @@ stop() { vsh "sync; systemctl poweroff" 10 >/dev/null 2>&1 || true
 US='u=$(id -u live); runuser -u live -- env XDG_RUNTIME_DIR=/run/user/$u DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$u/bus WAYLAND_DISPLAY=wayland-0'
 # pick the "persistent" menu entry (BIOS: 2nd, UEFI: 3rd)
 menu() { local fw=$1 name=$2
-         if [[ $fw == uefi ]]; then V wait 'BdsDxe: starting' 120 >/dev/null; sleep 3; V key down; V key down
-         else V wait 'Automatic boot in' 120 >/dev/null; sleep 1; V key down; fi
-         if [[ ${3:-} == generic ]]; then V key down; V key down; fi   # persistent, older PCs without AVX2
+         # menu order (BIOS and UEFI): live, Install, [UEFI: safe,] persistent, [BIOS: safe,] generic live,
+         # generic Install, generic persistent. Persistent: BIOS 3rd, UEFI 4th; generic persistent: 7th.
+         if [[ $fw == uefi ]]; then V wait 'BdsDxe: starting' 120 >/dev/null; sleep 3; else V wait 'Automatic boot in' 120 >/dev/null; sleep 1; fi
+         local n; if [[ ${3:-} == generic ]]; then n=6; elif [[ $fw == uefi ]]; then n=3; else n=2; fi
+         for ((i = 0; i < n; i++)); do V key down; done
          sleep 1; V shot "$name-menu" >/dev/null; V key ret; }
 # answer the password prompt: pw | wrong | cancel
 unlock() { local how=$1 name=$2
@@ -92,6 +94,10 @@ for try in 1 2; do start uefi1 uefi "$STICK"; menu uefi uefi1; unlock pw uefi1; 
 state uefi1; ok_state uefi1 && res PASS "UEFI boot of the same stick: file, art and cowsay persisted" || res FAIL "UEFI persisted"
 stop
 
+for m in bios1/bios1-menu uefi1/uefi1-menu; do
+  tesseract "$OUT/$m.png" - 2>/dev/null > "$OUT/${m#*/}.ocr.txt"
+  grep -q 'Install Laden OS' "$OUT/${m#*/}.ocr.txt" && res PASS "16 GB stick boot menu shows Install Laden OS (${m%%/*})" || res FAIL "stick boot menu: Install Laden OS not found by OCR (${m%%/*})"
+done
 log "4a. UEFI wrong password x3"
 for try in 1 2; do start uefi2 uefi "$STICK"; menu uefi uefi2; unlock wrong uefi2; [[ $PROMPT_SEEN == 1 ]] && break; log "retry uefi2: persistent prompt not shown"; stop; done; desk uefi2-wrongpw
 state uefi2; [[ $PROMPT_SEEN == 1 ]] && normal_state uefi2 && res PASS "UEFI wrong password x3 -> normal live boot" || res FAIL "UEFI wrong password fallback (prompt seen: $PROMPT_SEEN)"
