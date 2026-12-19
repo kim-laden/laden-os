@@ -121,4 +121,5 @@ $V key alt-q; sleep 8; shot installed-alt-q
 stop_vm
 # laden-tune ran on that first boot: read its stamp and log from the live ISO on the same disk
 if [[ ${FIRSTBOOT_TUNE_CHECK:-1} == 1 ]]; then bash "$HERE/check-firstboot-tune.sh" "$OUT" "$FW" "$ISO" || true; fi
+if [[ ${CLEANUP_DISK:-0} == 1 ]]; then rm -f "$OUT/disk.qcow2"; fi
 log "done"

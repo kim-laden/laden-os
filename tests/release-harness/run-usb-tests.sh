@@ -32,7 +32,12 @@ US='u=$(id -u live); runuser -u live -- env XDG_RUNTIME_DIR=/run/user/$u DBUS_SE
 menu() { local fw=$1 name=$2
          # menu order (BIOS and UEFI): live, Install, [UEFI: safe,] persistent, [BIOS: safe,] generic live,
          # generic Install, generic persistent. Persistent: BIOS 3rd, UEFI 4th; generic persistent: 7th.
-         if [[ $fw == uefi ]]; then V wait 'BdsDxe: starting' 120 >/dev/null; sleep 3; else V wait 'Automatic boot in' 120 >/dev/null; sleep 1; fi
+         if [[ $fw == uefi ]]; then
+           for ((t = 0; t < 120; t++)); do
+             V shot _probe >/dev/null 2>&1 || true
+             tesseract "$D/_probe.png" - 2>/dev/null | grep -q 'Laden' && break; sleep 0.5
+           done; rm -f "$D/_probe.png"
+         else V wait 'Automatic boot in' 120 >/dev/null || true; sleep 2; fi
          local n; if [[ ${3:-} == generic ]]; then n=6; elif [[ $fw == uefi ]]; then n=3; else n=2; fi
          for ((i = 0; i < n; i++)); do V key down; done
          sleep 1; V shot "$name-menu" >/dev/null; V key ret; }
@@ -142,3 +147,5 @@ if [[ ${NEHALEM:-0} == 1 ]]; then
     stop
   done
 fi
+
+if [[ ${CLEANUP_DISK:-0} == 1 ]]; then rm -f "$OUT/stick.img" "$OUT"/make-*/disk.qcow2; fi
