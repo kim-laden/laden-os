@@ -2,7 +2,7 @@
 # One-shot first-boot performance tuner for an installed Laden OS (laden-tune).
 pkgname=laden-firstboot-tune
 pkgver=1.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Laden OS first-boot performance tuner: detects the hardware, tunes once, disables itself'
 arch=('any')
 url='https://laden.no'

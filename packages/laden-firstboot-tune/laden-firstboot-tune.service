@@ -5,8 +5,8 @@ Documentation=file:/usr/share/doc/laden-firstboot-tune/README.md
 ConditionPathExists=!/var/lib/laden/firstboot-tune.done
 ConditionPathExists=!/run/archiso
 ConditionKernelCommandLine=!archisobasedir
-After=local-fs.target dbus.service systemd-udevd.service power-profiles-daemon.service
-Before=display-manager.service multi-user.target
+After=local-fs.target dbus.service systemd-udevd.service
+Before=display-manager.service
 
 [Service]
 Type=oneshot
