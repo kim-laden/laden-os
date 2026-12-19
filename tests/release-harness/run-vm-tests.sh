@@ -50,7 +50,7 @@ if [[ ${INSTALL_ENTRY:-0} == 1 ]]; then
   grep -q '^cowspace' "$OUT/install-entry.txt" && echo "PASS install entry: persistent storage not unlocked" | tee -a "$OUT/checks-live.txt" || echo "FAIL install entry: persistent storage state" | tee -a "$OUT/checks-live.txt"
   US='u=$(id -u live); runuser -u live -- env XDG_RUNTIME_DIR=/run/user/$u DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$u/bus WAYLAND_DISPLAY=wayland-0'
   for f in boot-menu boot-menu-selected; do tesseract "$OUT/$f.png" - 2>/dev/null > "$OUT/$f.ocr.txt"; done
-  grep -q 'Install Laden.OS' "$OUT/boot-menu.ocr.txt" && echo "PASS boot menu shows Install Laden OS ($FW)" | tee -a "$OUT/checks-live.txt" || echo "FAIL boot menu: Install Laden OS not found by OCR ($FW)" | tee -a "$OUT/checks-live.txt"
+  grep -qE 'Install Laden [O0]S' "$OUT/boot-menu.ocr.txt" && echo "PASS boot menu shows Install Laden OS ($FW)" | tee -a "$OUT/checks-live.txt" || echo "FAIL boot menu: Install Laden OS not found by OCR ($FW)" | tee -a "$OUT/checks-live.txt"
 else
 $V key alt-t; sleep 6; shot live-alt-t
   vsh "ps -eo args | grep -E '^/usr/bin/wezterm-gui' | grep -v grep" 30 | tee "$OUT/alt-t-process.txt"
