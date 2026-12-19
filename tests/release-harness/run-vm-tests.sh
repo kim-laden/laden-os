@@ -80,7 +80,7 @@ log "Calamares"
 if [[ ${INSTALL_ENTRY:-0} == 1 ]]; then
   shot inst-welcome
   # Fullscreen 1280x800 Calamares coordinates (calibrated on BIOS/UEFI)
-  NX=1125 NY=778 EX=230 EY=70 UX=295 UY1=50 UY2=114 UY3=178 UY4=242 PX2=501 IX=1125 IY=778 CX=713 CY=465
+  NX=1125 NY=778 EX=230 EY=70 UX=295 UY1=50 UY2=114 UY3=178 UY4=242 PX2=501 IX=1125 IY=778 CX=1103 CY=773
 else
   $V click 57 75; sleep 1; $V key ret; sleep 25; shot inst-welcome
   NX=1000 NY=728 EX=334 EY=180 UX=423 UY1=160 UY2=224 UY3=288 UY4=352 PX2=629
