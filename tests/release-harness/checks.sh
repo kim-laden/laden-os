@@ -13,7 +13,7 @@ t "os-release 1.0.5" grep -q 'VERSION_ID="1.0.5"' /etc/os-release
 t "pacman.conf has [blackarch]" grep -q '^\[blackarch\]' /etc/pacman.conf
 t "blackarch keyring populated" bash -c "pacman-key --list-keys 2>/dev/null | grep -qi blackarch"
 t "laden-update 4.4.7-6 (fail-safe)" bash -c "pacman -Q laden-update | grep -q ' 4.4.7-6$' && test -x /usr/lib/laden-update/laden-safe-pacman"
-t "laden-desktop-settings -15" bash -c "pacman -Q laden-desktop-settings | grep -q ' 2026.11.09-15$'"
+t "laden-desktop-settings -16" bash -c "pacman -Q laden-desktop-settings | grep -q ' 2026.11.09-16$'"
 t "laden-menu -10" bash -c "pacman -Q laden-menu | grep -q ' 2026.11.09-10$'"
 t "laden-pentest -4" bash -c "pacman -Q laden-pentest | grep -q ' 2026.11.09-4$'"
 if [[ $mode == installed ]]; then   # target-finish removes the installer from the installed system
@@ -102,4 +102,23 @@ else
   t "live: laden-firstboot-tune.service is NOT enabled" bash -c "! systemctl is-enabled laden-firstboot-tune.service"
   t "live: laden-tune refuses to run (nothing done, no stamp)" bash -c "laden-tune 2>&1 | grep -q 'live ISO session' && ! test -e /var/lib/laden/firstboot-tune.done"
   t "live: unit conditions block it" bash -c "grep -q '^ConditionPathExists=!/run/archiso' /usr/lib/systemd/system/laden-firstboot-tune.service && test -d /run/archiso"
+fi
+
+# 1.0.5 refinements: downgrade-free edition packages, zram sysctls, 200M journald, Chromium flags,
+# KDE Wallet off, EasyEffects + plugins + presets, libva-utils, mokutil + shim sync hook, services.
+t "laden-apps -2 (not downgraded)" bash -c "pacman -Q laden-apps | grep -q ' 1.0.0-2$'"
+t "laden-settings -2" bash -c "pacman -Q laden-settings | grep -q ' 1.4.9-2$'"
+t "zram sysctls in /etc/sysctl.d/99-laden-zram.conf" bash -c "grep -qx 'vm.swappiness = 150' /etc/sysctl.d/99-laden-zram.conf && grep -qx 'vm.watermark_boost_factor = 0' /etc/sysctl.d/99-laden-zram.conf && grep -qx 'vm.watermark_scale_factor = 125' /etc/sysctl.d/99-laden-zram.conf && grep -qx 'vm.page-cluster = 0' /etc/sysctl.d/99-laden-zram.conf && grep -qx 'vm.vfs_cache_pressure = 50' /etc/sysctl.d/99-laden-zram.conf && grep -qx 'vm.dirty_background_ratio = 5' /etc/sysctl.d/99-laden-zram.conf && grep -qx 'vm.dirty_ratio = 10' /etc/sysctl.d/99-laden-zram.conf"
+t "journald capped at 200M (/etc/systemd/journald.conf.d/size.conf)" grep -qx 'SystemMaxUse=200M' /etc/systemd/journald.conf.d/size.conf
+t "Chromium Wayland + VA-API flags in /etc/skel" bash -c "grep -qx -- '--ozone-platform-hint=auto' /etc/skel/.config/chromium-flags.conf && grep -q 'AcceleratedVideoDecodeLinuxGL' /etc/skel/.config/chromium-flags.conf"
+t "libva-utils installed" pacman -Q libva-utils
+t "KDE Wallet disabled in /etc/skel/.config/kwalletrc" bash -c "grep -qx 'Enabled=false' /etc/skel/.config/kwalletrc && grep -qx 'apiEnabled=false' /etc/skel/.config/kwalletrc"
+t "EasyEffects + lsp-plugins-lv2 + calf installed" pacman -Q easyeffects lsp-plugins-lv2 calf
+t "EasyEffects Laptop Speakers & Flat presets + autostart in /etc/skel" bash -c "test -f '/etc/skel/.local/share/easyeffects/output/Laptop Speakers.json' && test -f /etc/skel/.local/share/easyeffects/output/Flat.json && test -f /etc/skel/.config/autostart/easyeffects-service.desktop && test -x /usr/lib/laden/laden-easyeffects-start"
+t "mokutil + 99-limine-shim-sync.hook + limine-shim-sync shipped" bash -c "pacman -Q mokutil && test -f /etc/pacman.d/hooks/99-limine-shim-sync.hook && test -x /usr/bin/limine-shim-sync"
+if [[ $mode == installed ]]; then
+  t "installed: fstrim.timer, ananicy-cpp, power-profiles-daemon enabled" bash -c "systemctl is-enabled fstrim.timer && systemctl is-enabled ananicy-cpp && systemctl is-enabled power-profiles-daemon"
+  if systemd-detect-virt --quiet 2>/dev/null; then
+    t "installed VM: no amd_pstate on kernel command line" bash -c "! grep -rq 'amd_pstate=' /etc/default/limine /etc/kernel/cmdline"
+  fi
 fi

@@ -192,7 +192,7 @@ chk "A flatpak override Prism (system install)" has "$ROOT/var/lib/flatpak/overr
 chk "A flatpak override Sober (user install)" has "$ROOT/home/laden/.local/share/flatpak/overrides/org.vinegarhq.Sober" 'com.feralinteractive.GameMode=talk'
 chk "A nvidia args removed from /etc/default/limine" hasnt "$ROOT/etc/default/limine" 'nvidia-drm'
 chk "A nvidia args removed from /etc/kernel/cmdline" hasnt "$ROOT/etc/kernel/cmdline" 'nvidia-drm'
-chk "A rest of the cmdline kept" has "$ROOT/etc/kernel/cmdline" '^quiet nowatchdog splash loglevel=3 rw root=UUID=abc$'
+chk "A rest of the cmdline kept + amd_pstate=active added on AMD" has "$ROOT/etc/kernel/cmdline" '^quiet nowatchdog splash loglevel=3 rw root=UUID=abc amd_pstate=active$'
 chk "A limine.conf regenerated without nvidia" bash -c "grep -q 'root=UUID=abc' '$ROOT/boot/limine.conf' && ! grep -q nvidia '$ROOT/boot/limine.conf'"
 chk "A backup of the cmdline files kept" bash -c "ls '$ROOT'/var/lib/laden/firstboot-tune/backup-*/limine >/dev/null"
 chk "A sysctl drop-in written (live value was 100)" has "$ROOT/etc/sysctl.d/71-laden-tune.conf" 'vm.swappiness = 150'
@@ -325,6 +325,23 @@ chk "G unknown option fails" bash -c "! '$TUNE' --nope"
 chk "G unknown step fails" bash -c "! '$TUNE' --dry-run --only nonsense"
 tune --status
 chk "G --status before the first run" has "$T/out.txt" 'not done yet'
+
+
+echo "== H: AMD Zen 2 / Renoir (no EPP -> amd_pstate=guided)"
+new_machine H
+cat >"$T/proc/cpuinfo" <<'CPU'
+processor	: 0
+vendor_id	: AuthenticAMD
+cpu family	: 23
+model		: 96
+model name	: AMD Ryzen 5 PRO 4650U with Radeon Graphics
+flags		: fpu vme de pse tsc msr pae mce cx8 avx2
+CPU
+rm -rf "$T/sys/devices/system/cpu/amd_pstate" "$T/sys/devices/system/cpu/cpufreq" "$T/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_available_preferences"
+tune --only cmdline
+chk "H Zen 2 / Renoir gets amd_pstate=guided in /etc/default/limine" has "$ROOT/etc/default/limine" 'amd_pstate=guided'
+chk "H Zen 2 / Renoir gets amd_pstate=guided in /etc/kernel/cmdline" has "$ROOT/etc/kernel/cmdline" 'amd_pstate=guided'
+chk "H Zen 2 / Renoir has no nvidia-drm" hasnt "$ROOT/etc/kernel/cmdline" 'nvidia-drm'
 
 echo
 echo "laden-tune tests: $PASS passed, $FAIL failed"

@@ -62,12 +62,52 @@ package() {
     [[ -e $src ]] || { echo "laden-settings: upstream file $src missing" >&2; return 1; }
     install -Dm"$( [[ -x $src ]] && echo 755 || echo 644 )" "$src" "$pkgdir/usr/$dst"
   done
-  # Laden default: swappiness 150 (zram-backed, see zram-generator.conf), vfs_cache_pressure 50.
-  # Upstream ships 100 for swappiness. Fail the build if the sysctl file changes shape.
+  # Laden defaults: zram-friendly sysctls, 200M journald cap, and Secure Boot shim sync hook.
   local sc="$pkgdir/usr/lib/sysctl.d/70-laden-settings.conf"
-  sed -i 's/^vm\.swappiness *=.*/vm.swappiness = 150/' "$sc"
+  sed -i -e 's/^vm\.swappiness *=.*/vm.swappiness = 150/'          -e 's/^vm\.dirty_background_ratio *=.*/vm.dirty_background_ratio = 5/' "$sc"
   grep -qx 'vm.swappiness = 150' "$sc" || { echo "laden-settings: vm.swappiness line not found" >&2; return 1; }
   grep -qx 'vm.vfs_cache_pressure = 50' "$sc" || { echo "laden-settings: vm.vfs_cache_pressure = 50 not found" >&2; return 1; }
+  grep -qx 'vm.dirty_background_ratio = 5' "$sc" || { echo "laden-settings: vm.dirty_background_ratio line not found" >&2; return 1; }
+  install -Dm644 /dev/stdin "$pkgdir/etc/sysctl.d/99-laden-zram.conf" <<'SYSCTL'
+# Laden OS zram & memory defaults
+vm.swappiness = 150
+vm.watermark_boost_factor = 0
+vm.watermark_scale_factor = 125
+vm.page-cluster = 0
+vm.vfs_cache_pressure = 50
+vm.dirty_background_ratio = 5
+vm.dirty_ratio = 10
+SYSCTL
+  sed -i 's/^SystemMaxUse=.*/SystemMaxUse=200M/' "$pkgdir/usr/lib/systemd/journald.conf.d/00-journal-size.conf"
+  install -Dm644 /dev/stdin "$pkgdir/etc/systemd/journald.conf.d/size.conf" <<'JRNL'
+[Journal]
+SystemMaxUse=200M
+JRNL
+  install -Dm755 /dev/stdin "$pkgdir/usr/bin/limine-shim-sync" <<'SHIMSYNC'
+#!/bin/sh
+set -e
+src=/boot/EFI/limine/limine_x64.efi
+[ -f "$src" ] || exit 0
+[ -f /boot/EFI/shim/shimx64.efi ] || exit 0
+cp -f "$src" /boot/EFI/shim/grubx64.efi
+[ -d /boot/EFI/BOOT ] && cp -f "$src" /boot/EFI/BOOT/grubx64.efi
+echo "limine-shim-sync: synced"
+SHIMSYNC
+  install -Dm644 /dev/stdin "$pkgdir/etc/pacman.d/hooks/99-limine-shim-sync.hook" <<'SHIMHOOK'
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = limine
+Target = limine-mkinitcpio-hook
+Target = limine-entry-tool
+Target = linux-laden
+
+[Action]
+Description = Syncing Limine into shim chain (Secure Boot)...
+When = PostTransaction
+Exec = /usr/bin/limine-shim-sync
+SHIMHOOK
   install -Dm644 ../../CachyOS-Settings/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE" 2>/dev/null || true
   # no upstream distro name in shipped text
   grep -rIl -i cachy "$pkgdir" | xargs -r sed -i -e 's/CachyOS/Laden OS/g' -e 's/cachyos/laden/g'

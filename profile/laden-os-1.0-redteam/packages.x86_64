@@ -94,6 +94,11 @@ nvidia-prime
 opencl-nvidia
 lib32-opencl-nvidia
 libva-nvidia-driver
+libva-utils
+easyeffects
+lsp-plugins-lv2
+calf
+mokutil
 qt6-wayland
 xorg-xwayland
 # --- shell and tools

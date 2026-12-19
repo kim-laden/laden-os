@@ -29,4 +29,6 @@ package() {
   install -Dm0755 "${_f}/shim/chcon" "${d}/usr/lib/laden-installer/shim/chcon"
   install -Dm0644 "${_f}/laden-installer.desktop" "${d}/usr/share/applications/laden-installer.desktop"
   install -Dm0644 "${_f}/laden-install-mode.desktop" "${d}/etc/xdg/autostart/laden-install-mode.desktop"
+  install -Dm0644 "${_f}/calamares-modules/laden-editions/module.desc" "${d}/usr/lib/calamares/modules/laden-editions/module.desc"
+  install -Dm0755 "${_f}/calamares-modules/laden-editions/main.py" "${d}/usr/lib/calamares/modules/laden-editions/main.py"
 }

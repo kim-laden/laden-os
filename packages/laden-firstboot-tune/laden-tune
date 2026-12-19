@@ -197,6 +197,11 @@ detect_hw() {
   HW[cpu_governor]=$(readf "$SYS/devices/system/cpu/cpu0/cpufreq/scaling_governor")
   HW[epp]=$(readf "$SYS/devices/system/cpu/cpu0/cpufreq/energy_performance_preference")
   HW[pstate_status]=$(readf "$SYS/devices/system/cpu/amd_pstate/status")
+  HW[cpu_family]=$(awk -F': *' '/^cpu family/ { print $2; exit }' "$PROC/cpuinfo" 2>/dev/null)
+  HW[cpu_cppc]=0
+  grep -qw cppc "$PROC/cpuinfo" 2>/dev/null && HW[cpu_cppc]=1
+  HW[epp_avail]=$(readf "$SYS/devices/system/cpu/cpufreq/policy0/energy_performance_available_preferences")
+  [[ -z ${HW[epp_avail]} ]] && HW[epp_avail]=$(readf "$SYS/devices/system/cpu/cpu0/cpufreq/energy_performance_available_preferences")
   [[ -z ${HW[pstate_status]} ]] && HW[pstate_status]=$(readf "$SYS/devices/system/cpu/intel_pstate/status")
   HW[ram_kb]=$(awk '/^MemTotal:/ { print $2; exit }' "$PROC/meminfo" 2>/dev/null)
   : "${HW[ram_kb]:=0}"
@@ -500,27 +505,67 @@ step_gamemode() {
 }
 
 # 5. NVIDIA kernel command line (Limine) only when an NVIDIA GPU is present
-nv_edit() { # FILE want(1|0) kind(limine|plain) -> new content on stdout
-  local f=$1 want=$2 kind=$3 t
+want_amd_pstate() {
+  [[ ${HW[virt]} == none && ${HW[cpu_vendor]} == AuthenticAMD ]] || return 0
+  if [[ -n ${HW[epp_avail]:-} ]]; then echo active; return 0; fi
+  local st
+  st=$(readf "$SYS/devices/system/cpu/amd_pstate/status")
+  if [[ $st == active || $st == guided ]]; then
+    echo "$st"; return 0
+  fi
+  local fam=${HW[cpu_family]:-}
+  if [[ $fam == 23 ]]; then echo guided; return 0
+  elif [[ -n $fam && $fam -ge 25 ]]; then
+    if [[ ${HW[cpu_cppc]:-0} == 1 ]]; then echo active; else echo guided; fi
+  fi
+}
+
+nv_edit() { # FILE want_nv(1|0) kind(limine|plain) [want_pstate] -> new content on stdout
+  local f=$1 want=$2 kind=$3 pstate=${4:-} t
+  t=$(cat "$f")
   if [[ $want == 0 ]]; then
-    sed -E 's/[[:space:]]*nvidia-drm\.(modeset|fbdev)=1//g' "$f"
-  elif [[ $kind == limine ]]; then
-    awk -v a="${NV_ARGS[0]}" -v b="${NV_ARGS[1]}" '
-      !done && /^KERNEL_CMDLINE\[default\]/ && /"[[:space:]]*$/ {
-        sub(/"[[:space:]]*$/, ""); if (index($0, a) == 0) $0 = $0 " " a; if (index($0, b) == 0) $0 = $0 " " b; $0 = $0 "\""; done=1 }
-      { print }' "$f"
+    t=$(printf '%s
+' "$t" | sed -E 's/[[:space:]]*nvidia-drm\.(modeset|fbdev)=1//g')
+  fi
+  if [[ -z $pstate ]]; then
+    t=$(printf '%s
+' "$t" | sed -E 's/[[:space:]]*amd_pstate=(active|guided|passive)//g')
   else
-    t=$(tr -d '\n' <"$f" | sed -E 's/[[:space:]]+$//')
-    [[ $t == *"${NV_ARGS[0]}"* ]] || t="$t ${NV_ARGS[0]}"
-    [[ $t == *"${NV_ARGS[1]}"* ]] || t="$t ${NV_ARGS[1]}"
-    printf '%s\n' "$t"
+    t=$(printf '%s
+' "$t" | sed -E "s/[[:space:]]*amd_pstate=(active|guided|passive)//g")
+  fi
+  local add=()
+  [[ $want == 1 ]] && add+=("${NV_ARGS[0]}" "${NV_ARGS[1]}")
+  [[ -n $pstate ]] && add+=("amd_pstate=$pstate")
+  if (( ${#add[@]} == 0 )); then
+    printf '%s
+' "$t"
+  elif [[ $kind == limine ]]; then
+    printf '%s
+' "$t" | awk -v extra="${add[*]}" '
+      BEGIN { n = split(extra, arr, " ") }
+      !done && /^KERNEL_CMDLINE\[default\]/ && /"[[:space:]]*$/ {
+        sub(/"[[:space:]]*$/, "")
+        for (i = 1; i <= n; i++) if (index($0, arr[i]) == 0) $0 = $0 " " arr[i]
+        $0 = $0 "\""; done=1 }
+      { print }'
+  else
+    local line
+    line=$(printf '%s
+' "$t" | tr -d '\n' | sed -E 's/[[:space:]]+$//')
+    local a
+    for a in "${add[@]}"; do
+      [[ $line == *"$a"* ]] || line="$line $a"
+    done
+    printf '%s\n' "$line"
   fi
 }
 
 step_cmdline() {
-  local want=0 spec f kind tmp changed=0 conf="" c bak files=()
+  local want=0 pstate="" spec f kind tmp changed=0 conf="" c bak files=()
   [[ ${HW[gpu_nvidia]} == 1 ]] && want=1
-  log "cmdline: NVIDIA GPU: $([[ $want == 1 ]] && echo present || echo none): ${NV_ARGS[*]} must be $([[ $want == 1 ]] && echo present || echo absent)"
+  pstate=$(want_amd_pstate)
+  log "cmdline: NVIDIA GPU: $([[ $want == 1 ]] && echo present || echo none): ${NV_ARGS[*]} must be $([[ $want == 1 ]] && echo present || echo absent); amd_pstate=${pstate:-none}"
   bak=$STATE_DIR/backup-$(date +%Y%m%d-%H%M%S)
   for spec in "$R/etc/default/limine:limine" "$R/etc/kernel/cmdline:plain"; do
     f=${spec%:*}
@@ -530,7 +575,7 @@ step_cmdline() {
       continue
     fi
     tmp=$(mktemp) || continue
-    nv_edit "$f" "$want" "$kind" >"$tmp"
+    nv_edit "$f" "$want" "$kind" "$pstate" >"$tmp"
     if cmp -s "$f" "$tmp"; then
       ((DRY)) && say "  [ok] $f already correct"
       rm -f "$tmp"

@@ -1,7 +1,7 @@
 # Maintainer: Laden OS Repo <admin@laden.no>
 pkgname=laden-desktop-settings
 pkgver=2026.11.09
-pkgrel=15
+pkgrel=16
 pkgdesc='Laden OS KDE Plasma look-and-feel, color scheme, XDG defaults and fish config'
 arch=('any')
 url='https://laden.no'
@@ -12,8 +12,9 @@ optdepends=('plasma-desktop: Laden look-and-feel'
             'laden-update: Laden Update tray updater')
 backup=('etc/xdg/kdeglobals' 'etc/xdg/mimeapps.list' 'etc/xdg/ksplashrc' 'etc/xdg/kwinrc' 'etc/xdg/kglobalshortcutsrc' 'etc/xdg/kscreenlockerrc')
 source=('laden-config.fish' 'laden-colors.fish' 'laden-os.fish'
-        '00-laden-config.fish' 'compat-laden-config.fish')
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+        '00-laden-config.fish' 'compat-laden-config.fish'
+        'chromium-flags.conf' 'kwalletrc')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 _assets="${startdir}/../../rebrand/assets"
 
@@ -43,6 +44,16 @@ package() {
   # same file in /etc/skel (existing homes are never touched).
   install -Dm0644 "${_assets}/xdg/kglobalshortcutsrc" "${d}/etc/xdg/kglobalshortcutsrc"
   install -Dm0644 "${_assets}/xdg/kglobalshortcutsrc" "${d}/etc/skel/.config/kglobalshortcutsrc"
+  # Chromium native Wayland + VA-API hardware video decode
+  install -Dm0644 chromium-flags.conf "${d}/etc/skel/.config/chromium-flags.conf"
+  # KDE Wallet off by default
+  install -Dm0644 kwalletrc "${d}/etc/xdg/kwalletrc"
+  install -Dm0644 kwalletrc "${d}/etc/skel/.config/kwalletrc"
+  # EasyEffects Laptop Speakers / Flat presets + hidden autostart
+  install -Dm0644 "${startdir}/easyeffects/Laptop Speakers.json" "${d}/etc/skel/.local/share/easyeffects/output/Laptop Speakers.json"
+  install -Dm0644 "${startdir}/easyeffects/Flat.json" "${d}/etc/skel/.local/share/easyeffects/output/Flat.json"
+  install -Dm0755 "${startdir}/easyeffects/laden-easyeffects-start" "${d}/usr/lib/laden/laden-easyeffects-start"
+  install -Dm0644 "${startdir}/easyeffects/easyeffects-service.desktop" "${d}/etc/skel/.config/autostart/easyeffects-service.desktop"
   # Login screen: Plasma Login Manager (the display manager on Laden OS) shows the
   # Laden art v5 via a drop-in. /etc/plasmalogin.conf (System Settings) still wins.
   install -Dm0644 "${_assets}/plasmalogin/10-laden-wallpaper.conf" "${d}/etc/plasmalogin.conf.d/10-laden-wallpaper.conf"

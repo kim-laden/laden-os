@@ -4,7 +4,7 @@ Hard depends = small essentials (all resolvable from the configured repos);
 everything big or optional goes to optdepends.  Edit the lists here, re-run."""
 import os
 VER, REL = "2026.11.09", "1"
-RELS = {"desktop": "7", "gaming": "3", "streaming": "3", "pentest": "4", "creator": "2", "full": "2"}  # per-meta pkgrel bumps
+RELS = {"desktop": "7", "gaming": "3", "streaming": "3", "pentest": "4", "creator": "3", "full": "2"}  # per-meta pkgrel bumps
 B = "[blackarch]"
 M = {
  "desktop": ("Laden OS base desktop: KDE Plasma, Laden branding, tools and audio", [
@@ -48,7 +48,7 @@ M = {
    ("vulkan-radeon","AMD Vulkan"),("lib32-vulkan-radeon","AMD 32-bit Vulkan"),
    ("lib32-mesa","32-bit Mesa")]),
  "creator": ("Laden OS creator: video, audio and image editing", [
-   "kdenlive","ffmpeg","imagemagick","mpv","yt-dlp","qpwgraph","easyeffects"], [
+   "kdenlive","ffmpeg","imagemagick","mpv","yt-dlp","qpwgraph","easyeffects","lsp-plugins-lv2","calf"], [
    ("blender","3D, ~385 MB"),("gimp","image editor"),("krita","painting"),
    ("inkscape","vector graphics"),("audacity","audio editor"),("tenacity","audio editor"),
    ("darktable","RAW photos"),("rawtherapee","RAW photos"),("digikam","photo manager"),
