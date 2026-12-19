@@ -50,7 +50,7 @@ t "baloo off for $u" grep -qx 'Indexing-Enabled=false' $M/home/$u/.config/baloof
 t "AnimationDurationFactor 0.5 for $u" grep -qx 'AnimationDurationFactor=0.5' $M/home/$u/.config/kdeglobals
 t "blur/wobblywindows/squash/windowaperture off for $u" bash -c "for e in blur wobblywindows squash windowaperture; do grep -qx \"\${e}Enabled=false\" $M/home/$u/.config/kwinrc || exit 1; done"
 t "skel has the same KDE defaults" bash -c "grep -qx 'AnimationDurationFactor=0.5' $M/etc/skel/.config/kdeglobals && grep -qx 'Indexing-Enabled=false' $M/etc/skel/.config/baloofilerc"
-t "user files owned by $u" bash -c "test \$(stat -c %U $M/home/$u/.config/kwinrc) = $u"
+t "user files owned by $u" bash -c "test \$(chroot $M stat -c %U /home/$u/.config/kwinrc) = $u"
 t "dry-run works on the installed system" chroot $M /usr/bin/laden-tune --dry-run
 umount -l /mnt 2>/dev/null
 EOF
