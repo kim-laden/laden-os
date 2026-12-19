@@ -1,0 +1,25 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Runs in the target after initcpio and before the Calamares bootloader module.
+# The live image no longer ships limine-mkinitcpio-hook (it took over the archiso
+# initramfs build). The UEFI bootloader step runs "limine-install" from that hook,
+# so install the bundled, signed package here, offline. target-bootloader keeps
+# the same step as a fallback (it does nothing when the hook is already installed).
+log() { echo "laden-limine-hook: $*"; }
+if ! pacman -Q limine-mkinitcpio-hook >/dev/null 2>&1; then
+    pkg=""
+    for f in /usr/share/laden-installer/pkgs/limine-mkinitcpio-hook-*.pkg.tar.zst; do
+        [[ -f $f ]] && pkg=$f && break
+    done
+    [[ -n $pkg ]] || { log "ERROR: bundled limine-mkinitcpio-hook package missing"; exit 1; }
+    inst=$(pacman -Qq limine-entry-tool 2>/dev/null || true)
+    if [[ $inst == limine-entry-tool ]]; then
+        log "removing conflicting limine-entry-tool"
+        pacman -Rdd --noconfirm limine-entry-tool
+    fi
+    log "installing $pkg"
+    pacman -U --noconfirm "$pkg"
+    pacman -Q limine-mkinitcpio-hook >/dev/null
+fi
+command -v limine-install >/dev/null || { log "ERROR: limine-install missing"; exit 1; }
+exit 0

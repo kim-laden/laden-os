@@ -1,0 +1,11 @@
+[Unit]
+Description=Laden OS: check upstream versions of packages/ (report only)
+Documentation=file://%h/Projects/LadenOS/docs/cachy-audit.md
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Projects/LadenOS
+ExecStart=%h/Projects/LadenOS/scripts/laden-pkg-check
+SuccessExitStatus=10
+Nice=19
+IOSchedulingClass=idle

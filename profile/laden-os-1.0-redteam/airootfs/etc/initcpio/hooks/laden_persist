@@ -1,0 +1,85 @@
+#!/usr/bin/ash
+# SPDX-License-Identifier: MIT
+# Laden OS persistent live stick (see /etc/initcpio/install/laden_persist).
+# Runs after the archiso hook; only acts when laden_persist=<label> is on the
+# kernel command line (the "persistent" boot entry). Never stores the password.
+
+# Status lines go to the screen and, when the kernel also uses a serial console
+# (console=ttyS0 on the Laden OS ISO), to that serial console too.
+_lp_say() {
+    echo "$@"
+    case " $(cat /sys/class/tty/console/active 2>/dev/null) " in
+        *" ttyS0 "*) [ -c /dev/ttyS0 ] && echo "laden_persist: $*" > /dev/ttyS0 2>/dev/null ;;
+    esac
+}
+
+_lp_normal() {
+    # Normal live boot: changes go to RAM (tmpfs) and are lost at shutdown.
+    cow_device=""
+    cow_label=""
+    cow_persistent="N"
+    _lp_say ""
+    _lp_say ":: $1"
+    _lp_say ":: Starting Laden OS without persistence (normal live boot, changes are not saved)."
+    sleep 4
+}
+
+run_hook() {
+    local label dev tries pw
+    label="$(getarg 'laden_persist')"
+    [ -n "$label" ] || return 0
+
+    _lp_say ":: Laden OS persistent: looking for the encrypted storage partition '$label'..."
+    tries=0
+    dev=""
+    while [ "$tries" -lt 20 ]; do
+        dev="$(blkid -t "LABEL=$label" -t TYPE=crypto_LUKS -o device 2>/dev/null | head -n1)"
+        [ -z "$dev" ] && [ -e "/dev/disk/by-label/$label" ] && dev="$(readlink -f "/dev/disk/by-label/$label")"
+        [ -n "$dev" ] && break
+        tries=$((tries + 1))
+        sleep 0.5
+        udevadm settle 2>/dev/null
+    done
+    if [ -z "$dev" ]; then
+        _lp_normal "No persistent storage partition ($label) found on this stick."
+        return 0
+    fi
+
+    tries=0
+    while [ "$tries" -lt 3 ]; do
+        echo ""
+        echo "=================================================================="
+        echo "  Laden OS persistent storage ($dev)"
+        echo "  Type the password and press Enter."
+        echo "  Press Enter without a password to start without persistence."
+        echo "=================================================================="
+        [ "$tries" -eq 0 ] && _lp_say ":: Waiting for the persistent storage password on the screen." >/dev/null
+        printf "  Password: "
+        stty -echo 2>/dev/null
+        pw=""
+        read -r pw
+        stty echo 2>/dev/null
+        echo ""
+        if [ -z "$pw" ]; then
+            unset pw
+            _lp_normal "Unlock cancelled."
+            return 0
+        fi
+        if printf '%s' "$pw" | cryptsetup open --type luks2 --key-file=- "$dev" laden-persist >/dev/null 2>&1; then
+            unset pw
+            udevadm settle 2>/dev/null
+            cow_device="/dev/mapper/laden-persist"
+            cow_persistent="P"
+            cow_flags="$(getarg 'cow_flags' 'noatime')"
+            _lp_say ":: Persistent storage unlocked: files, settings and installed apps are kept on this stick."
+            return 0
+        fi
+        unset pw
+        tries=$((tries + 1))
+        echo "  Wrong password ($tries of 3)."
+        _lp_say ":: Wrong password ($tries of 3)." >/dev/null
+    done
+    _lp_normal "Could not unlock the persistent storage (wrong password 3 times)."
+}
+
+# vim: set ft=sh ts=4 sw=4 et:

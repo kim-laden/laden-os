@@ -9,7 +9,7 @@ if pgrep -x cs2 >/dev/null || pgrep -f 'Counter-Strike' >/dev/null; then
   echo "CS2 is running — refusing to build (pause until the game exits)." >&2; exit 3
 fi
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-RELEASE=${RELEASE:-1.0.4}
+RELEASE=${RELEASE:-1.0.5}
 VERSION=${RELEASE}-redteam
 NAME=laden-os-${VERSION}-x86_64.iso
 FINAL=$ROOT/build/out
@@ -18,7 +18,9 @@ REL=$ROOT/build/release-${VERSION}-$STAMP
 WORK=$REL/work OUT=$REL/out PROF=$REL/profile CACHE=$REL/pkgcache LOG=$REL/build.log
 MIN_FREE_GB=40
 TOOLS=$ROOT/build/host-tools/usr/bin
-REPO=/srv/laden-repo/x86_64
+# LADEN_REPO_DIR: build from a staging copy of the signed repo instead of /srv/laden-repo
+# (e.g. while /srv is being published); must be readable by pacman (not under /home).
+REPO=${LADEN_REPO_DIR:-/srv/laden-repo/x86_64}
 
 free_gb() { df -P --block-size=1G "$ROOT" | awk 'NR==2{print $4}'; }
 [[ -e $FINAL/$NAME ]] && { echo "refusing to overwrite $FINAL/$NAME" >&2; exit 2; }
@@ -29,6 +31,10 @@ mkdir -p "$WORK" "$OUT" "$CACHE"
 echo "release dir: $REL" | tee "$LOG"
 
 cp -a "$ROOT/profile/laden-os-1.0-redteam" "$PROF"
+if [[ $REPO != /srv/laden-repo/x86_64 ]]; then
+  sed -i "s|^Server = file:///srv/laden-repo/\$arch|Server = file://${REPO%/x86_64}/\$arch|" "$PROF/pacman.conf"
+  echo "laden repo: $REPO (staging)" | tee -a "$LOG"
+fi
 air=$PROF/airootfs
 
 # 1. Snapshot of the signed [laden] repo (only the versions in the db) so the
@@ -40,13 +46,16 @@ bsdtar -xOf "$REPO/laden.db.tar.zst" '*/desc' | awk '/^%FILENAME%/{getline; prin
 done
 echo "repo snapshot: $(ls "$air/srv/laden-repo/x86_64" | wc -l) files" | tee -a "$LOG"
 
-# 2. limine-mkinitcpio-hook package (signed by CachyOS) for offline installs.
+# 2. limine-mkinitcpio-hook package (Laden build, signed with the Laden key) for
+#    offline installs, taken from the same [laden] repo snapshot.
 mkdir -p "$air/usr/share/laden-installer/pkgs"
-url=$(pacman -Sp limine-mkinitcpio-hook | grep -m1 '/limine-mkinitcpio-hook-')
-( cd "$air/usr/share/laden-installer/pkgs" && curl -fsSLO "$url" && curl -fsSLO "$url.sig" )
+hook=$(bsdtar -xOf "$REPO/laden.db.tar.zst" '*/desc' | awk '/^%FILENAME%/{getline; print}' | grep -m1 '^limine-mkinitcpio-hook-') \
+  || { echo "limine-mkinitcpio-hook missing from $REPO" >&2; exit 2; }
+cp -a "$REPO/$hook" "$REPO/$hook.sig" "$air/usr/share/laden-installer/pkgs/"
 
-# 3. build pacman.conf: fresh cache first, the host cache read-only as a fallback.
-sed -i "/^\[options\]/a CacheDir = $CACHE\nCacheDir = /var/cache/pacman/pkg" "$PROF/pacman.conf"
+# 3. build pacman.conf: a fresh cache only. ladenx's own cache holds CachyOS builds with the
+#    same file names as Arch/Laden packages (limine, dkms, ckbcomp...), so it is never used.
+sed -i "/^\[options\]/a CacheDir = $CACHE" "$PROF/pacman.conf"
 grep -q CacheDir "$air/etc/pacman.conf" && { echo "live pacman.conf must not have CacheDir" >&2; exit 2; }
 
 # 4. disk + priority watchdog (ananicy may renice mksquashfs/zstd; push them back to idle priority)

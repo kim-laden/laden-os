@@ -4,7 +4,7 @@
 # Laden OS uses the distro wezterm package.
 pkgname=the-cockpit
 pkgver=1.1.0
-pkgrel=1
+pkgrel=2
 pkgdesc='The CockPit: emerald terminal cockpit built on WezTerm (Laden OS LCP)'
 arch=('any')
 url='https://laden.no'

@@ -4,7 +4,7 @@
 pkgname=plasma6-applets-compact-pager
 _plugin=com.github.tilorenz.compact_pager
 pkgver=3.14
-pkgrel=1
+pkgrel=2
 pkgdesc='Compact Pager: a small virtual desktop switcher for the KDE Plasma 6 panel'
 arch=('any')
 url='https://github.com/tilorenz/compact_pager'

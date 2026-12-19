@@ -1,4 +1,4 @@
-# Laden OS fish config — replaces cachyos-fish-config sourcing
+# Laden OS fish config
 # Installed to /usr/share/laden/fish/laden-config.fish (package laden-desktop-settings)
 
 # Load once per shell (sourced from /etc/fish/conf.d and older user configs)
@@ -20,7 +20,7 @@ set -gx VISUAL $EDITOR
 set -gx BROWSER chromium
 set -gx TERMINAL lcp
 
-# Aliases (Laden-branded; keep useful tools from the old Cachy fish config)
+# Aliases (Laden-branded)
 if type -q eza
     alias ls 'eza -1 --icons=auto'
     alias ll 'eza -l --icons=auto --git'
@@ -31,7 +31,7 @@ if type -q bat
     alias cat 'bat --paging=never'
 end
 alias update 'sudo pacman -Syu'
-alias mirror 'sudo cachyos-rate-mirrors'
+alias mirror 'rate-mirrors --protocol https arch | sudo tee /etc/pacman.d/mirrorlist >/dev/null'
 
 # Fastfetch is printed by laden_greeting (package laden-terminal), sized to the pane.
 # Do not call fastfetch here — that would double-print and ignore column width.

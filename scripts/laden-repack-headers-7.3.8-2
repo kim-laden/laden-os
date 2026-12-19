@@ -1,0 +1,19 @@
+#!/bin/bash
+# Repack linux-laden(-generic)-headers 1:7.3.8-1 -> 1:7.3.8-2 with the CachyOS-only
+# 'pahole>=1:1.32-2' run dependency dropped (Arch extra has pahole 1:1.32-1). Files unchanged.
+set -euo pipefail
+OUT=$HOME/Projects/LadenOS/build/pkgs-staging; KEY=BE87AF39CC3C4610DEA910EC106B6FC0D1FF397F
+for n in linux-laden-headers linux-laden-generic-headers; do
+  src=/var/tmp/laden105-repo/x86_64/$n-1:7.3.8-1-x86_64.pkg.tar.zst
+  W=/var/tmp/repack-$n; sudo rm -rf "$W"; sudo mkdir -p "$W"
+  sudo bsdtar -xpf "$src" -C "$W"
+  sudo sed -i -e 's/^pkgver = 1:7.3.8-1$/pkgver = 1:7.3.8-2/' -e '/^depend = pahole>=1:1.32-2$/d' "$W/.PKGINFO"
+  sudo sed -i 's/^pkgver = 1:7.3.8-1$/pkgver = 1:7.3.8-2/' "$W/.BUILDINFO"
+  cd "$W"; sudo rm -f .MTREE
+  sudo env LANG=C bsdtar -czf .MTREE --format=mtree --options='!all,use-set,type,uid,gid,mode,time,size,md5,sha256,link' .PKGINFO .BUILDINFO usr
+  dst=$OUT/$n-1:7.3.8-2-x86_64.pkg.tar.zst
+  sudo env LANG=C bsdtar --no-fflags -cf - .MTREE .PKGINFO .BUILDINFO usr | zstd -c -T0 --ultra -19 > "$dst"
+  cd /; sudo rm -rf "$W"
+  gpg --batch --yes --local-user $KEY --detach-sign "$dst"
+  bsdtar -xOf "$dst" .PKGINFO | grep -E 'pkgver|pahole'
+done

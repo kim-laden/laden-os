@@ -8,12 +8,12 @@
 
 pkgname=laden-calamares
 pkgver=3.4.2
-pkgrel=14
+pkgrel=15
 pkgdesc='Distribution-independent installer framework'
 arch=('x86_64')
 license=(GPL-3.0-or-later)
 url="https://github.com/CachyOS/cachyos-calamares"
-conflicts=('calamares' 'cachyos-calamares' 'cachyos-calamares-next')
+conflicts=('calamares')
 provides=('calamares')
 depends=(
   boost-libs
@@ -71,6 +71,9 @@ prepare() {
     printf 'Version: %s-%s\n' "${_ver}" "${pkgrel}"
     sed -i -e "s|\${CALAMARES_VERSION_MAJOR}.\${CALAMARES_VERSION_MINOR}.\${CALAMARES_VERSION_PATCH}|${_ver}-${pkgrel}|g" CMakeLists.txt
     sed -i -e "s|CALAMARES_VERSION_RC 1|CALAMARES_VERSION_RC 0|g" CMakeLists.txt
+    # Laden: the Limine entry is written as "Laden OS" directly (no later rename needed)
+    sed -i -e 's|/+CachyOS|/+Laden OS|' -e 's|# CachyOS Limine theme|# Laden OS Limine theme|' \
+        -e '/cachyos-limine-theme/d' src/modules/bootloader/main.py
 }
 
 build() {
@@ -101,18 +104,11 @@ package() {
     cd ${srcdir}/calamares/build
     DESTDIR="${pkgdir}" cmake --build . --target install
 
-    cp ${srcdir}/calamares/settings_offline.conf "$pkgdir/usr/share/calamares/settings_offline.conf"
-    cp ${srcdir}/calamares/settings_online.conf "$pkgdir/usr/share/calamares/settings_online.conf"
-    cp ${srcdir}/calamares/settings_online.conf "$pkgdir/usr/share/calamares/settings.conf"
-    local _destdir=etc/calamares
-    install -dm755 $pkgdir/$_destdir
-    install -dm755 $pkgdir/$_destdir/modules
-    cp -rf ${srcdir}/calamares/src/modules/*/*.conf "$pkgdir/etc/calamares/modules"
-    cp -rf ${srcdir}/calamares/src/scripts "$pkgdir/etc/calamares"
-    cp -rf ${srcdir}/calamares/src/images "$pkgdir/etc/calamares"
-
-    # Workaround netinstall.yaml not being installed by cmake
-    cp ${srcdir}/calamares/src/modules/netinstall/netinstall.yaml "$pkgdir/etc/calamares/modules/netinstall.yaml"
+    # Laden: laden-calamares-config ships settings.conf and every module config it uses.
+    # The upstream distro settings, module configs, scripts, images and branding are not
+    # installed, and neither are the modules Laden never runs (chwd, pacstrap, netinstall).
+    rm -rf "$pkgdir/usr/share/calamares/branding" \
+           "$pkgdir"/usr/lib/calamares/modules/{chwd,pacstrap,netinstall}
 
     # Delete Desktop Entry to avoid confusion for users
     rm -rf "$pkgdir/usr/share/applications"

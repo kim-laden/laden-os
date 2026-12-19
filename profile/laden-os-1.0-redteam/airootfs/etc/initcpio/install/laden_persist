@@ -1,0 +1,22 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Laden OS persistent live stick: unlock the LUKS2 partition LADEN_PERSIST with a
+# password at boot and hand it to archiso as the copy-on-write (persistence) device.
+build() {
+    map add_module 'dm-crypt' 'dm-integrity' 'ext4' 'hid-generic?' 'usb-storage?' 'uas?'
+    add_all_modules '/crypto/'
+    add_binary 'cryptsetup'
+    map add_udev_rule '10-dm.rules' '13-dm-disk.rules' '95-dm-notify.rules'
+    add_binary '/usr/lib/libgcc_s.so.1'
+    add_runscript
+}
+
+help() {
+    cat <<HELPEOF
+Boot parameter laden_persist=<LUKS label> (Laden OS persistent entry): asks for the
+password, opens the LUKS2 partition as /dev/mapper/laden-persist and uses it as
+archiso's cow_device. Missing partition, wrong password (3 tries) or an empty
+password falls back to a normal live boot (changes kept in RAM only).
+Must come after the archiso hook.
+HELPEOF
+}

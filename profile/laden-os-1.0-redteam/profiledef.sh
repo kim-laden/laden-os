@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Laden OS 1.0.4 Red Team live USB (based on Arch Linux).
+# Laden OS 1.0.5 Red Team live USB (based on Arch Linux).
 iso_name="laden-os"
-iso_label="LADEN_104_RT"
+iso_label="LADEN_105_RT"
 iso_publisher="Laden OS <https://laden.no>"
-iso_application="Laden OS 1.0.4 Red Team live/installer"
-iso_version="1.0.4-redteam"
+iso_application="Laden OS 1.0.5 Red Team live/installer"
+iso_version="1.0.5-redteam"
 install_dir="laden"
 buildmodes=('iso')
 bootmodes=('bios.syslinux' 'uefi.systemd-boot')

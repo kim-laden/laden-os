@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# laden-mkchroot [DIR]: create (or refresh) the clean Arch-only build root used by
+# laden-pkg-build. Uses the archiso host tools' pacstrap (no devtools install on the host)
+# and scripts/chroot/pacman-arch.conf (core/extra/multilib only, Arch's stock makepkg.conf,
+# generic x86-64 flags). Needs sudo for pacstrap/nspawn.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CH=${1:-${LADEN_CHROOT:-/var/tmp/laden-chroot}}/root
+CONF=$ROOT/scripts/chroot/pacman-arch.conf
+export PATH="$ROOT/build/host-tools/usr/bin:$PATH"
+if [[ ! -d $CH/usr ]]; then
+  sudo mkdir -p "$CH"
+  sudo env PATH="$PATH" pacstrap -C "$CONF" -c -G -M "$CH" base-devel git sudo
+fi
+if ! sudo test -f "$CH/etc/sudoers.d/builder"; then
+  sudo install -Dm644 "$CONF" "$CH/etc/pacman.conf"
+  sudo systemd-nspawn -q -D "$CH" --pipe bash -c 'pacman-key --init >/dev/null 2>&1; pacman-key --populate archlinux >/dev/null 2>&1; useradd -m -u 1000 builder; echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder; chmod 440 /etc/sudoers.d/builder'
+fi
+sudo systemd-nspawn -q -D "$CH" --pipe pacman -Syu --noconfirm
+echo "chroot ready: $CH"

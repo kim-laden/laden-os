@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Laden OS installer (Install Laden OS boot entry)
+Comment=Opens the installer when the live system was started with the "Install Laden OS" boot entry
+Exec=/usr/lib/laden-installer/laden-install-mode
+NoDisplay=true
+X-KDE-autostart-phase=2
+OnlyShowIn=KDE;

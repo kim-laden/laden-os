@@ -1,0 +1,54 @@
+#!/bin/bash
+# Start EasyEffects hidden; on laptops, seed speaker/headphone autoload rules once
+# for built-in analog sinks without overwriting any user-configured rules.
+set -u
+command -v easyeffects >/dev/null 2>&1 || exit 0
+
+is_laptop() {
+    local p t scope chassis
+    for p in /sys/class/power_supply/*; do
+        [[ -d $p ]] || continue
+        t=$(cat "$p/type" 2>/dev/null || true)
+        scope=$(cat "$p/scope" 2>/dev/null || true)
+        [[ $scope == Device ]] && continue
+        [[ $t == Battery ]] && return 0
+    done
+    chassis=$(cat /sys/class/dmi/id/chassis_type 2>/dev/null || true)
+    case $chassis in 8|9|10|11|14|30|31|32) return 0 ;; esac
+    return 1
+}
+
+dir="${XDG_DATA_HOME:-$HOME/.local/share}/easyeffects/autoload/output"
+stamp="${XDG_DATA_HOME:-$HOME/.local/share}/easyeffects/.laden-autoload-seeded"
+if is_laptop && [[ ! -e $stamp ]] && command -v pactl >/dev/null 2>&1; then
+    mkdir -p "$dir"
+    while IFS=$'\t' read -r _ sink _; do
+        [[ $sink == alsa_output.pci-*.analog-stereo ]] || continue
+        desc=$(pactl list sinks 2>/dev/null | awk -v s="$sink" '
+            $1 == "Name:" && $2 == s { f=1; next }
+            f && $1 == "Description:" { sub(/^[[:space:]]*Description:[[:space:]]*/, ""); print; exit }
+        ')
+        : "${desc:=Built-in Audio Analog Stereo}"
+        spk="$dir/${sink}:analog-output-speaker.json"
+        hp="$dir/${sink}:analog-output-headphones.json"
+        [[ -e $spk ]] || cat > "$spk" <<JSON
+{
+    "device": "$sink",
+    "device-description": "$desc",
+    "device-profile": "analog-output-speaker",
+    "preset-name": "Laptop Speakers"
+}
+JSON
+        [[ -e $hp ]] || cat > "$hp" <<JSON
+{
+    "device": "$sink",
+    "device-description": "$desc",
+    "device-profile": "analog-output-headphones",
+    "preset-name": "Flat"
+}
+JSON
+    done < <(pactl list short sinks 2>/dev/null || true)
+    touch "$stamp" 2>/dev/null || true
+fi
+
+exec easyeffects --hide-window

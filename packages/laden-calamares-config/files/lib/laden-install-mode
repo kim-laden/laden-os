@@ -1,0 +1,29 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# "Install Laden OS" boot entry (kernel parameter laden.install=1): when the live
+# user's session starts, open the installer full screen right away. Runs once per
+# boot; closing the installer leaves the normal live desktop. Started from
+# /etc/xdg/autostart/laden-install-mode.desktop (the installed system never has it:
+# target-finish removes laden-calamares-config).
+grep -qw 'laden.install=1' /proc/cmdline || exit 0
+flag=${XDG_RUNTIME_DIR:-/tmp}/laden-install-mode.started
+[[ -e $flag ]] && exit 0
+: >"$flag"
+# KWin rule for this session only: the installer window opens full screen.
+rc=${XDG_CONFIG_HOME:-$HOME/.config}/kwinrulesrc
+grp=laden-installer-fullscreen
+if ! grep -q "^\[$grp\]" "$rc" 2>/dev/null; then
+    n=$(kreadconfig6 --file kwinrulesrc --group General --key count 2>/dev/null); n=${n:-0}
+    rules=$(kreadconfig6 --file kwinrulesrc --group General --key rules 2>/dev/null)
+    kwriteconfig6 --file kwinrulesrc --group "$grp" --key Description "Laden OS installer full screen"
+    kwriteconfig6 --file kwinrulesrc --group "$grp" --key wmclass "calamares"
+    kwriteconfig6 --file kwinrulesrc --group "$grp" --key wmclassmatch 2
+    kwriteconfig6 --file kwinrulesrc --group "$grp" --key wmclasscomplete false
+    kwriteconfig6 --file kwinrulesrc --group "$grp" --key fullscreen true
+    kwriteconfig6 --file kwinrulesrc --group "$grp" --key fullscreenrule 3
+    kwriteconfig6 --file kwinrulesrc --group General --key count $((n + 1))
+    kwriteconfig6 --file kwinrulesrc --group General --key rules "${rules:+$rules,}$grp"
+    qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || dbus-send --session --type=method_call --dest=org.kde.KWin /KWin org.kde.KWin.reconfigure >/dev/null 2>&1 || true
+fi
+sleep 3   # let the panel and desktop settle first
+exec /usr/bin/laden-installer

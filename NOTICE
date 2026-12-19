@@ -1,9 +1,10 @@
 NOTICE — Laden OS credits and upstream attribution
 ==================================================
 
-Laden OS is based on CachyOS and Arch Linux. It is not Arch Linux and it is
-not CachyOS. "Based on" wording is intentional; do not use those projects'
-trademarks to imply endorsement.
+Laden OS is based on Arch Linux. It is not Arch Linux. Laden OS contains code
+from CachyOS (credited below); it is not CachyOS and is not endorsed by either
+project. Packages come from Arch Linux (core/extra/multilib), the Laden OS
+repository and, for the Red Team tools, BlackArch.
 
 Upstream projects (non-exhaustive)
 ----------------------------------
@@ -14,8 +15,9 @@ Arch Linux
 CachyOS
   https://cachyos.org/
   Kernel packaging, calamares packaging, update/kernel/scheduler tooling that
-  Laden forks are based on. Respect CachyOS repository usage policy: do not
-  point end-user pacman at CachyOS mirrors for a public distro release.
+  Laden forks are based on (laden-settings, laden-ananicy-rules, laden-calamares,
+  laden-update, laden-kernel-manager, laden-scheduler, linux-laden). Laden OS builds
+  these from source itself and does not use the CachyOS package repositories.
 
 Compact Pager (Tino Lorenz, Diego Miguel)
   https://github.com/tilorenz/compact_pager
