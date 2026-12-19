@@ -77,22 +77,28 @@ umask 077
 umask 022
 P=$(cat "$OUT/test-password")
 log "Calamares"
-if [[ ${INSTALL_ENTRY:-0} == 1 ]]; then shot inst-welcome
-else $V click 57 75; sleep 1; $V key ret; sleep 25; shot inst-welcome; fi
-for _ in 1 2 3 4 5; do $V click 1000 728; sleep 3; done
+if [[ ${INSTALL_ENTRY:-0} == 1 ]]; then
+  shot inst-welcome
+  # Fullscreen 1280x800 Calamares coordinates (calibrated on BIOS/UEFI)
+  NX=1125 NY=778 EX=230 EY=70 UX=295 UY1=50 UY2=114 UY3=178 UY4=242 PX2=501 IX=1125 IY=778 CX=713 CY=465
+else
+  $V click 57 75; sleep 1; $V key ret; sleep 25; shot inst-welcome
+  NX=1000 NY=728 EX=334 EY=180 UX=423 UY1=160 UY2=224 UY3=288 UY4=352 PX2=629
+  # The Calamares window is taller on BIOS (extra bootloader-location row), so the
+  # Install button and the confirm dialog sit lower than on UEFI.
+  if [[ $FW == bios ]]; then IX=993 IY=789 CX=713 CY=474; else IX=993 IY=745 CX=713 CY=465; fi
+fi
+for _ in 1 2 3 4 5; do $V click $NX $NY; sleep 3; done
 shot inst-partitions
-$V click 334 180; sleep 4; shot inst-erase
-$V click 1000 728; sleep 4
-$V click 423 160; $V type Tester
-$V click 423 224; $V key ctrl-a; $V type tester
-$V click 423 288; $V key ctrl-a; $V type laden104
-$V click 423 352; $V type "$P"
-$V click 629 352; $V type "$P"
+$V click $EX $EY; sleep 4; shot inst-erase
+$V click $NX $NY; sleep 4
+$V click $UX $UY1; $V type Tester
+$V click $UX $UY2; $V key ctrl-a; $V type tester
+$V click $UX $UY3; $V key ctrl-a; $V type laden104
+$V click $UX $UY4; $V type "$P"
+$V click $PX2 $UY4; $V type "$P"
 sleep 1; shot inst-users
-# The Calamares window is taller on BIOS (extra bootloader-location row), so the
-# Install button and the confirm dialog sit lower than on UEFI.
-if [[ $FW == bios ]]; then IX=993 IY=789 CX=713 CY=474; else IX=993 IY=745 CX=713 CY=465; fi
-$V click 1000 728; sleep 4; shot inst-summary
+$V click $NX $NY; sleep 4; shot inst-summary
 $V click $IX $IY; sleep 3; $V click $CX $CY
 log "installing"
 for _ in $(seq 120); do
